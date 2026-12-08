@@ -107,7 +107,7 @@ This is the production setup – the client is a static bundle served by nginx, 
 
    **Windows** – start Docker Desktop, then download [`arcanum-windows-x64.exe`](https://github.com/XBambinoX/ArcanumMessenger/releases/latest/download/arcanum-windows-x64.exe) and double-click it. It isn't signed either, so the first time SmartScreen says "Windows protected your PC" – click "More info", then "Run anyway".
 
-2. **Answer its questions.** It checks Docker, writes `~/.arcanum/.env` with freshly generated secrets – asking you only for the SMTP mailbox to send from – and creates a TLS certificate for the addresses it finds on the machine (LAN IP, Tailscale IP, hostname), or takes certificate files you already have. Then it downloads and starts the stack and waits until everything is healthy; the database is set up automatically on first start. On Linux and macOS it offers at the end to copy itself into `/usr/local/bin`, so from then on it's just `arcanum`.
+2. **Answer its questions.** It checks Docker, writes `~/.arcanum/.env` with freshly generated secrets – asking you only for the SMTP mailbox to send from – and creates a TLS certificate for the addresses it finds on the machine (LAN IP, Tailscale IP and name, hostname), or takes certificate files you already have. Then it downloads and starts the stack and waits until everything is healthy; the database is set up automatically on first start. On Linux and macOS it offers at the end to copy itself into `/usr/local/bin`, so from then on it's just `arcanum`.
 
 3. **Open one of the addresses it prints** in your browser.
 
@@ -133,6 +133,8 @@ arcanum update
 It's always safe to re-run: it never changes a value that's already in `.env`, and keeps the certificate.
 
 ### Trusting the certificate
+
+**With Tailscale there's nothing to trust (Linux for now).** If HTTPS certificates are on in your tailnet (admin console → DNS → HTTPS Certificates), the installer offers to put [`tailscale serve`](https://tailscale.com/kb/1312/serve) in front of Arcanum. Tailscale then gets a Let's Encrypt certificate for the machine's name and renews it on its own, so every device in your tailnet opens `https://<machine>.<tailnet>.ts.net/` without a warning – phones included, with nothing installed on them. The catch: that name gets listed in the public Certificate Transparency logs (the server itself stays reachable only from your tailnet). If you said no, delete `TAILSCALE_HTTPS` from `~/.arcanum/.env` and run `arcanum update` to be asked again; `sudo tailscale serve --https=443 off` turns it off. Everything below is for the other addresses – the LAN IP and the hostname.
 
 The installer makes a small certificate authority (CA) of its own and signs the server's certificate with it, then offers to trust that CA on the computer it runs on – the system's list, plus Firefox (and Chrome on Linux), which keep their own; for those it needs `certutil` (`nss` on Arch, `libnss3-tools` on Debian/Ubuntu).
 

@@ -30,7 +30,7 @@ static partial class Certificates
             if (current.NotAfter > DateTime.Now.AddDays(30))
             {
                 Ui.Ok($"Using {crt} (valid until {current.NotAfter:d MMM yyyy})");
-                return false;
+                return await AddTailscaleName(current, crt, key);
             }
 
             Ui.Warn($"{crt} expires on {current.NotAfter:d MMM yyyy}");
@@ -59,6 +59,21 @@ static partial class Certificates
         {
             CopyOwn(crt, key);
         }
+        return true;
+    }
+
+    // Installs from before the installer looked up MagicDNS names have a certificate without one,
+    // and on the server itself that name goes straight to nginx, not through Tailscale.
+    static async Task<bool> AddTailscaleName(X509Certificate2 current, string crt, string key)
+    {
+        if (await Tailscale.Detect() is not { } node) return false;
+        var addresses = Addresses(current);
+        if (addresses.Contains(node.Name, StringComparer.OrdinalIgnoreCase)) return false;
+        using var ca = LoadCa();
+        if (ca == null || current.Issuer != ca.Subject) return false;
+
+        if (!Ui.Confirm($"Add this machine's Tailscale name, {node.Name}, to the certificate?", true)) return false;
+        Issue(ca, [.. addresses, node.Name], crt, key);
         return true;
     }
 
@@ -157,7 +172,7 @@ static partial class Certificates
         var found = await DetectAddresses();
         if (found.Count > 0) picked.AddRange(Ui.ChooseMany("Addresses you'll open Arcanum by", found));
 
-        var extra = Ui.AskOptional("Any other addresses? Comma-separated, optional - e.g. a domain or a Tailscale MagicDNS name:");
+        var extra = Ui.AskOptional("Any other addresses? Comma-separated, optional - e.g. a domain:");
         foreach (var address in extra.Split([',', ' '], StringSplitOptions.RemoveEmptyEntries))
         {
             if (Uri.CheckHostName(address) is UriHostNameType.Dns or UriHostNameType.IPv4 or UriHostNameType.IPv6) picked.Add(address);
@@ -166,7 +181,7 @@ static partial class Certificates
         return picked.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    // This machine's LAN and Tailscale addresses plus its hostname - what people will type to reach it.
+    // This machine's LAN and Tailscale addresses, its MagicDNS name and hostname - what people will type to reach it.
     static async Task<List<string>> DetectAddresses()
     {
         var found = new List<string>();
@@ -186,6 +201,8 @@ static partial class Certificates
             var (code, ips, _) = await Shell.Capture("tailscale", "ip", "-4");
             if (code == 0) found.AddRange(ips.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
         }
+        // Not always the hostname: a tailnet that already has an "archlinux" names this one "archlinux-1"
+        if (await Tailscale.Detect() is { } node) found.Add(node.Name);
 
         if (HostName() is { } host)
         {

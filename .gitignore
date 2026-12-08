@@ -438,3 +438,6 @@ FodyWeavers.xsd
 *.msix
 *.msm
 *.msp
+
+# The installer binary, when downloaded or built into the repo root
+/arcanum
