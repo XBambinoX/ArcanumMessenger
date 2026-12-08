@@ -22,7 +22,7 @@ try
         "update" => await Install(update: true),
         "start" => await Start(),
         "stop" => Stop(),
-        "status" => Status(),
+        "status" => await Status(),
         "logs" => Logs(args.Skip(1).ToArray()),
         "uninstall" => await Uninstall(),
         "version" or "--version" or "-v" => Print(version),
@@ -85,7 +85,8 @@ async Task<int> Install(bool update)
     if (certChanged) await Stack.ComposeCapture("restart", "client");
 
     await WaitUntilHealthy();
-    Summary(env);
+    await Tailscale.Setup(env, Self());
+    await Summary(env);
     if (!env.Existed) OfferCommand();
     return 0;
 }
@@ -200,17 +201,34 @@ async Task WaitUntilHealthy()
     throw Ui.Die($"Fix what's above and run {Self()} update. Full logs: {Self()} logs");
 }
 
-void Summary(EnvFile env)
+// Tailscale's address apart: when serve answers for it, every device in the tailnet trusts it as is.
+async Task<(TailscaleNode? Served, List<string> Others)> Addresses(EnvFile env)
 {
-    var addresses = Certificates.PublicAddresses(env);
-    if (addresses.Count == 0) addresses.Add("localhost");
+    var served = await Tailscale.Serving();
+    var others = Certificates.PublicAddresses(env);
+    // From other devices, port 443 of the Tailscale IPs is serve's now, and serve answers only to the full
+    // name - not to the IPs, nor to the short MagicDNS name
+    var shortName = served?.Name.Split('.')[0];
+    if (served != null)
+        others.RemoveAll(a => a.Equals(served.Name, StringComparison.OrdinalIgnoreCase)
+            || a.Equals(shortName, StringComparison.OrdinalIgnoreCase) || served.Ips.Contains(a));
+    return (served, others);
+}
+
+async Task Summary(EnvFile env)
+{
+    var (served, addresses) = await Addresses(env);
+    if (served == null && addresses.Count == 0) addresses.Add("localhost");
 
     var lines = new List<string> { Ui.Bold("Arcanum is running", Ui.GreenColour), "", "Open it at:" };
+    if (served != null) lines.Add(Ui.Plain($"  https://{served.Name}/ - from any device in your tailnet"));
     lines.AddRange(addresses.Select(a => Ui.Plain($"  https://{a}/")));
-    if (Certificates.IssuedByOwnCa(env))
+    if (Certificates.IssuedByOwnCa(env) && addresses.Count > 0)
     {
         lines.Add("");
-        lines.Add(Ui.Plain("Other devices warn about the certificate until they trust"));
+        lines.Add(Ui.Plain(served != null
+            ? "On the other addresses, devices warn about the certificate until they trust"
+            : "Other devices warn about the certificate until they trust"));
         lines.Add(Ui.Plain($"{Paths.CaCert} - see \"Trusting the certificate\" in the README."));
     }
     else if (Certificates.IsSelfSigned(env))
@@ -234,7 +252,7 @@ async Task<int> Start()
     RequireInstall();
     if (Stack.Compose("up", "-d") != 0) throw Ui.Die("docker compose couldn't start Arcanum - see above.");
     await WaitUntilHealthy();
-    return Status();
+    return await Status();
 }
 
 int Stop()
@@ -243,13 +261,14 @@ int Stop()
     return Stack.Compose("stop");
 }
 
-int Status()
+async Task<int> Status()
 {
     RequireInstall();
     Stack.Compose("ps");
-    var env = new EnvFile(Paths.Env);
+    var (served, addresses) = await Addresses(new EnvFile(Paths.Env));
     Console.WriteLine();
-    foreach (var address in Certificates.PublicAddresses(env)) Ui.Note($"https://{address}/");
+    if (served != null) Ui.Note($"https://{served.Name}/ (Tailscale)");
+    foreach (var address in addresses) Ui.Note($"https://{address}/");
     return 0;
 }
 
@@ -294,6 +313,7 @@ async Task<int> Uninstall()
     {
         if (ca != null) await Trust.Remove(ca);
     }
+    await Tailscale.Remove();
     Directory.Delete(Paths.Home, true);
     Ui.Ok("Arcanum and all its data are gone");
 
