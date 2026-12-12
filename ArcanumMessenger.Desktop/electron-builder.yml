@@ -1,0 +1,19 @@
+appId: org.arcanum.messenger
+productName: Arcanum Messenger
+directories:
+  output: release
+files:
+  - dist/**/*
+  - "!dist/**/*.test.js"
+  - "!dist/**/*.map"
+  - package.json
+# The built web client ships inside the package, outside app.asar so it's
+# served straight from disk - see src/clientFiles.ts.
+extraResources:
+  - from: client
+    to: client
+linux:
+  target: [AppImage, deb, rpm]
+  category: Network;InstantMessaging
+  executableName: arcanum-messenger
+  maintainer: Arcanum Messenger
