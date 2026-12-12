@@ -4,6 +4,7 @@
   "private": true,
   "version": "0.0.0",
   "description": "Desktop client for Arcanum Messenger",
+  "homepage": "https://github.com/XBambinoX/ArcanumMessenger",
   "license": "PolyForm-Noncommercial-1.0.0",
   "author": "Arcanum Messenger contributors",
   "type": "module",
@@ -17,7 +18,8 @@
     "test": "node --test dist/**/*.test.js",
     "dist:dir": "npm run build:client && npm run build && electron-builder --linux --dir",
     "dist": "npm run build:client && npm run build && electron-builder --linux",
-    "spike": "npm run build && electron spike/run.mjs"
+    "spike": "npm run build && electron spike/run.mjs",
+    "icons": "sh build/make-icons.sh"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

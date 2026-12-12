@@ -3,6 +3,10 @@ import path from "node:path";
 import { installInterception } from "./interception.js";
 import { parseServerOrigin } from "./routing.js";
 
+// Wayland's app_id: what KDE/GNOME match against the installed
+// arcanum-messenger.desktop to give the window its icon in the taskbar.
+app.setDesktopName("arcanum-messenger.desktop");
+
 // Phase 0: the server comes from --server=https://... or ARCANUM_SERVER.
 // A first-run screen for it is phase 1.
 const serverArg = process.argv.find(a => a.startsWith("--server="))?.slice("--server=".length);
@@ -47,7 +51,12 @@ function start(origin: string) {
 }
 
 function createWindow(origin: string): BrowserWindow {
+    const icon = app.isPackaged
+        ? path.join(process.resourcesPath, "icon.png")
+        : path.join(app.getAppPath(), "build", "icons", "512x512.png");
+
     const win = new BrowserWindow({
+        icon,
         width: 1280,
         height: 820,
         minWidth: 420,

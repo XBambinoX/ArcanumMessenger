@@ -12,8 +12,16 @@ files:
 extraResources:
   - from: client
     to: client
+  # The window's own icon (taskbar, alt-tab on X11); the menu entry's icon
+  # comes from linux.icon below.
+  - from: build/icons/512x512.png
+    to: icon.png
 linux:
   target: [AppImage, deb, rpm]
   category: Network;InstantMessaging
   executableName: arcanum-messenger
+  # Rendered from build/icon.svg by `npm run icons`, one PNG per size.
+  icon: build/icons
   maintainer: Arcanum Messenger
+  # No spaces in download names: arcanum-messenger-1.2.3-x86_64.AppImage
+  artifactName: arcanum-messenger-${version}-${arch}.${ext}
