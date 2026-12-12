@@ -60,11 +60,11 @@
     color: rgba(var(--text-muted-rgb), 0.85);
 }
 
-.buttons {
+.body {
     display: flex;
     flex-direction: column;
     gap: 10px;
-    width: 260px;
+    width: 280px;
     margin-top: 36px;
 }
 
@@ -107,8 +107,100 @@
     outline-offset: 2px;
 }
 
+.input {
+    height: 44px;
+    padding: 0 14px;
+    border-radius: 12px;
+    border: 1px solid rgba(var(--tint-rgb), 0.12);
+    background: rgba(var(--tint-rgb), 0.04);
+    color: rgb(var(--text-rgb));
+    font: inherit;
+    font-size: 0.9rem;
+    text-align: center;
+    outline: none;
+    user-select: text;
+    -webkit-user-select: text;
+    transition: border-color 0.15s, background 0.15s;
+}
+
+.input::placeholder {
+    color: rgba(var(--text-muted-rgb), 0.55);
+}
+
+.input:focus {
+    border-color: rgba(var(--accent-light-rgb), 0.55);
+    background: rgba(var(--tint-rgb), 0.06);
+}
+
+.inputError {
+    border-color: rgba(var(--danger-rgb), 0.6);
+}
+
+.primary:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.error {
+    margin: 2px 0 0;
+    font-size: 0.76rem;
+    line-height: 1.45;
+    color: rgb(var(--danger-rgb));
+}
+
+.link {
+    align-self: center;
+    margin-top: 4px;
+    padding: 4px 8px;
+    border: none;
+    background: none;
+    color: rgba(var(--text-muted-rgb), 0.9);
+    font: inherit;
+    font-size: 0.78rem;
+    cursor: pointer;
+}
+
+.link:hover {
+    color: rgb(var(--accent-light-rgb));
+}
+
+.server {
+    margin: 0 0 14px;
+    font-size: 0.74rem;
+    color: rgba(var(--text-muted-rgb), 0.75);
+}
+
+.serverHost {
+    color: rgba(var(--text-rgb), 0.8);
+}
+
+.serverChange {
+    margin-left: 6px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: rgb(var(--accent-light-rgb));
+    font: inherit;
+    cursor: pointer;
+}
+
+.serverChange:hover {
+    text-decoration: underline;
+}
+
 .footer {
     display: flex;
-    gap: 10px;
+    flex-direction: column;
+    align-items: center;
     padding-bottom: 24px;
+}
+
+.switchers {
+    display: flex;
+    gap: 10px;
+}
+
+/* A <form> that lays its fields out as if they sat straight in .body. */
+.form {
+    display: contents;
 }

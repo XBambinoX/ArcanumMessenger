@@ -85,7 +85,7 @@ let failed = 0;
 try {
     await new Promise(resolve => server.stdout.once("data", resolve));
     await app.whenReady();
-    installInterception(session.defaultSession, origin, path.join(here, "..", "client"));
+    installInterception(session.defaultSession, () => origin, path.join(here, "..", "client"));
     await session.defaultSession.clearStorageData();
 
     const win = new BrowserWindow({ show: false, webPreferences: { contextIsolation: true, sandbox: true } });

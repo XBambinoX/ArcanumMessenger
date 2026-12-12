@@ -1,8 +1,9 @@
 import { useNavigate } from "react-router";
-import styles from "./DesktopWelcomePage.module.css";
-import LanguageSwitcher from "../components/LanguageSwitcher";
-import ThemeSwitcher from "../components/ThemeSwitcher";
+import DesktopShell from "../components/DesktopShell";
+import styles from "../components/DesktopShell.module.css";
 import { useLanguage } from "../lib/language";
+import { desktop } from "../lib/platform";
+import { DESKTOP_TRANSLATIONS } from "../lib/desktopTranslations";
 import { WELCOME_TRANSLATIONS } from "../lib/welcomeTranslations";
 
 // The desktop app's start screen: the web WelcomePage's carousel, particles
@@ -10,30 +11,27 @@ import { WELCOME_TRANSLATIONS } from "../lib/welcomeTranslations";
 // Arcanum - someone who installed the app has already decided.
 export default function DesktopWelcomePage() {
     const navigate = useNavigate();
-    const tr = WELCOME_TRANSLATIONS[useLanguage()];
+    const language = useLanguage();
+    const tr = WELCOME_TRANSLATIONS[language];
+    const dtr = DESKTOP_TRANSLATIONS[language].welcome;
+
+    const server = (
+        <p className={styles.server}>
+            {dtr.server}: <span className={styles.serverHost}>{location.host}</span>
+            <button className={styles.serverChange} onClick={() => desktop?.changeServer()}>
+                {dtr.change}
+            </button>
+        </p>
+    );
 
     return (
-        <div className={styles.root}>
-            <main className={styles.center}>
-                <img src="/logo.svg" alt="" className={styles.logo} />
-                <h1 className={styles.name}>Arcanum</h1>
-                <p className={styles.sub}>Messenger</p>
-                <p className={styles.hint}>{tr.welcomeCard.hint}</p>
-
-                <div className={styles.buttons}>
-                    <button className={styles.primary} onClick={() => navigate("/login")} autoFocus>
-                        {tr.common.signIn}
-                    </button>
-                    <button className={styles.secondary} onClick={() => navigate("/register")}>
-                        {tr.common.createAccount}
-                    </button>
-                </div>
-            </main>
-
-            <footer className={styles.footer}>
-                <LanguageSwitcher />
-                <ThemeSwitcher />
-            </footer>
-        </div>
+        <DesktopShell hint={tr.welcomeCard.hint} footer={server}>
+            <button className={styles.primary} onClick={() => navigate("/login")} autoFocus>
+                {tr.common.signIn}
+            </button>
+            <button className={styles.secondary} onClick={() => navigate("/register")}>
+                {tr.common.createAccount}
+            </button>
+        </DesktopShell>
     );
 }

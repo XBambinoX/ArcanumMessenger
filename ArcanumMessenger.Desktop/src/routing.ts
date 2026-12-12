@@ -18,11 +18,16 @@ export function routeRequest(url: URL, serverOrigin: string): Route {
         return { kind: "server" };
     }
 
+    return { kind: "client", ...clientFile(pathname) };
+}
+
+// A request path -> the file in the client build that answers it.
+export function clientFile(pathname: string): { file: string; spaFallback: boolean } {
     let decoded: string;
     try {
         decoded = decodeURIComponent(pathname);
     } catch {
-        return { kind: "client", file: "index.html", spaFallback: true };
+        return { file: "index.html", spaFallback: true };
     }
 
     // Normalising against "/" can never climb above it, so the result is
@@ -30,13 +35,13 @@ export function routeRequest(url: URL, serverOrigin: string): Route {
     const file = path.posix.normalize("/" + decoded).slice(1);
 
     if (file === "" || decoded.includes("\0")) {
-        return { kind: "client", file: "index.html", spaFallback: true };
+        return { file: "index.html", spaFallback: true };
     }
 
     // Like nginx's try_files: a path without an extension is a
     // react-router route (/app, /chat/123), so it gets index.html when
     // there's no such file.
-    return { kind: "client", file, spaFallback: path.posix.extname(file) === "" };
+    return { file, spaFallback: path.posix.extname(file) === "" };
 }
 
 export function parseServerOrigin(raw: string | undefined): string | null {

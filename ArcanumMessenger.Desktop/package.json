@@ -12,7 +12,7 @@
   "scripts": {
     "build:client": "npm --prefix ../ArcanumMessenger.Client run build -- --outDir ../ArcanumMessenger.Desktop/client --emptyOutDir",
     "build": "tsc -p .",
-    "start": "npm run build && electron . --server=${ARCANUM_SERVER:-https://localhost}",
+    "start": "npm run build && electron .",
     "lint": "oxlint src spike",
     "typecheck": "tsc -p . --noEmit",
     "test": "node --test dist/**/*.test.js",

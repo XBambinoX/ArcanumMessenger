@@ -1,0 +1,68 @@
+// Everything the server screen can tell the user about an address. The
+// renderer turns these into translated messages.
+export type ServerError =
+    | "invalid"       // not an address at all
+    | "insecure"      // http:// - the app needs https
+    | "certificate"   // https, but this machine doesn't trust the certificate
+    | "unreachable"   // DNS, refused, timeout, offline
+    | "not-arcanum";  // something answered, but not Arcanum
+
+export type CheckResult = { ok: true; origin: string } | { ok: false; error: ServerError };
+
+// "chat.example.org", "192.168.1.5:8443", "https://chat.example.org/app" ->
+// "https://chat.example.org". A bare host means https; http:// is refused
+// rather than quietly upgraded, so it's clear what's going on.
+export function normalizeServerInput(input: string): CheckResult {
+    const text = input.trim();
+    if (!text) return { ok: false, error: "invalid" };
+
+    const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : "https://" + text;
+    let url: URL;
+    try {
+        url = new URL(withScheme);
+    } catch {
+        return { ok: false, error: "invalid" };
+    }
+    if (url.protocol === "http:") return { ok: false, error: "insecure" };
+    if (url.protocol !== "https:" || !url.hostname || url.username || url.password) {
+        return { ok: false, error: "invalid" };
+    }
+    return { ok: true, origin: url.origin };
+}
+
+type Fetch = (url: string, init: { signal: AbortSignal }) => Promise<{ status: number; json(): Promise<unknown> }>;
+
+export async function checkServer(origin: string, fetch: Fetch, timeoutMs = 8000): Promise<CheckResult> {
+    let res;
+    try {
+        res = await fetch(origin + "/api/server", { signal: AbortSignal.timeout(timeoutMs) });
+    } catch (err) {
+        return { ok: false, error: classifyNetworkError(err) };
+    }
+
+    if (res.status === 200) {
+        const body = await res.json().catch(() => null) as { name?: unknown } | null;
+        return body?.name === "arcanum" ? { ok: true, origin } : { ok: false, error: "not-arcanum" };
+    }
+
+    // Servers from before /api/server existed. /api/auth/me answering 401
+    // isn't proof, but it's the best those can offer - drop this once every
+    // released server has /api/server.
+    if (res.status === 404) {
+        try {
+            const legacy = await fetch(origin + "/api/auth/me", { signal: AbortSignal.timeout(timeoutMs) });
+            if (legacy.status === 401) return { ok: true, origin };
+        } catch (err) {
+            return { ok: false, error: classifyNetworkError(err) };
+        }
+    }
+    return { ok: false, error: "not-arcanum" };
+}
+
+// Electron's net.fetch rejects with Chromium's net error name in the
+// message, e.g. "net::ERR_CERT_AUTHORITY_INVALID".
+export function classifyNetworkError(err: unknown): ServerError {
+    const message = err instanceof Error ? err.message : String(err);
+    if (/ERR_CERT_|ERR_SSL_|ERR_BAD_SSL_|ERR_CERTIFICATE_/.test(message)) return "certificate";
+    return "unreachable";
+}

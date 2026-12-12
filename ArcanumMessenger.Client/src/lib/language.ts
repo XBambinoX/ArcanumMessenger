@@ -7,9 +7,14 @@ const STORAGE_KEY = "language";
 const LANGUAGES: Language[] = ["en", "uk", "de"];
 const CHANGE_EVENT = "language-change";
 
+const isLanguage = (value: string | null | undefined): value is Language =>
+    (LANGUAGES as string[]).includes(value ?? "");
+
 export function getLanguage(): Language {
     const stored = localStorage.getItem(STORAGE_KEY);
-    return (LANGUAGES as string[]).includes(stored ?? "") ? (stored as Language) : "en";
+    if (isLanguage(stored)) return stored;
+    const desktopDefault = window.arcanumDesktop?.prefs.language;
+    return isLanguage(desktopDefault) ? desktopDefault : "en";
 }
 
 export function setLanguage(language: Language): void {

@@ -6,6 +6,13 @@ Electron app for Arcanum Messenger. It ships its own copy of the web client
 
 ## How it works
 
+On first run the app shows its server screen (`app://setup/`, the client
+build's `setup.html`). It checks the address from the main process -
+`GET /api/server` must answer `{"name":"arcanum"}` - and tells apart an
+untrusted certificate, an unreachable server and something that isn't
+Arcanum. At every start it checks the saved server again and comes back to
+this screen if it doesn't answer.
+
 The window opens `https://<your server>/`, but `src/interception.ts`
 intercepts every https request to that origin:
 
@@ -24,8 +31,13 @@ straight to the server.
 ```bash
 npm install
 npm run build:client      # builds ../ArcanumMessenger.Client into ./client
-npm start                 # https://localhost, or ARCANUM_SERVER=https://... npm start
+npm start                 # asks for the server on first run
+ARCANUM_SERVER=https://localhost npm start   # or skip the question for this run
 ```
+
+The chosen server, language and theme are kept in
+`~/.config/Arcanum Messenger/config.json`; delete it to see the first-run
+screen again.
 
 The server's certificate has to be trusted by the system. On Linux, Electron
 reads `~/.pki/nssdb`, the same place the installer adds its CA to.
@@ -46,6 +58,6 @@ interception.
 ## Packaging
 
 ```bash
-npm run dist:dir          # unpacked, fast: release/linux-unpacked/arcanum-messenger --server=https://...
+npm run dist:dir          # unpacked, fast: release/linux-unpacked/arcanum-messenger
 npm run dist              # AppImage, .deb, .rpm in release/
 ```
