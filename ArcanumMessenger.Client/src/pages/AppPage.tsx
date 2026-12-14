@@ -8,6 +8,7 @@ import { createChatHubConnection } from "../lib/chatHub";
 import { type UserSettingsResponse, getUserSettings  } from "../api/userSettings";
 import { playNotificationSound } from "../lib/notificationSound";
 import { requestDesktopNotificationPermission, showDesktopNotification } from "../lib/desktopNotification";
+import { desktop } from "../lib/platform";
 import { decryptLastMessagePreview, decryptChatTitle } from "../lib/chatCrypto";
 import { useIsMobile, useVisualViewportHeight } from "../lib/useMediaQuery";
 import { useAuth } from "../context/AuthContext";
@@ -105,6 +106,13 @@ export default function AppPage() {
     useEffect(() => {
         chatsRef.current = chats;
         applyTitleBadge();
+
+        // Desktop app's tray and taskbar badge: unlike the title it's always
+        // kept current, and muted chats don't count - they shouldn't nag from
+        // the panel either.
+        desktop?.setUnreadCount(
+            chats.reduce((sum, c) => sum + (c.isArchived || c.isMuted ? 0 : c.unreadCount), 0),
+        );
     }, [chats]);
 
     useEffect(() => {
@@ -244,9 +252,19 @@ export default function AppPage() {
         resetIdleTimer();
         ACTIVITY_EVENTS.forEach((event) => window.addEventListener(event, resetIdleTimer));
 
+        // Desktop app: a window hidden to the tray or minimized means away
+        // right now - not 30 s later, with the open chat's new messages
+        // counted as read in between.
+        const stopWatchingWindow = desktop?.onWindowVisibility((visible) => {
+            if (visible || isIdleRef.current) return;
+            if (idleTimer) window.clearTimeout(idleTimer);
+            goIdle();
+        });
+
         return () => {
             if (idleTimer) window.clearTimeout(idleTimer);
             ACTIVITY_EVENTS.forEach((event) => window.removeEventListener(event, resetIdleTimer));
+            stopWatchingWindow?.();
         };
     }, [connection]);
 

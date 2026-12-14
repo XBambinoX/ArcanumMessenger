@@ -15,6 +15,13 @@ export interface ArcanumDesktop {
     // origin has nothing of its own in localStorage.
     prefs: { language: string; theme: string | null };
     changeServer(): void;
+    // Brings the window up, also from the tray, where window.focus() can't.
+    showWindow(): void;
+    // For the tray icon's and the taskbar's badge.
+    setUnreadCount(count: number): void;
+    // false when the window is hidden to the tray or minimized. The page
+    // keeps running then, and document.visibilityState stays "visible".
+    onWindowVisibility(callback: (visible: boolean) => void): () => void;
     // Only answered on the server screen (app://setup).
     setup: {
         state(): Promise<{ current: string | null; error: ServerError | null }>;

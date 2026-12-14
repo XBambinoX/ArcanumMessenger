@@ -13,14 +13,15 @@
     "build:client": "npm --prefix ../ArcanumMessenger.Client run build -- --outDir ../ArcanumMessenger.Desktop/client --emptyOutDir",
     "build": "tsc -p .",
     "start": "npm run build && electron .",
-    "lint": "oxlint src spike",
+    "lint": "oxlint src spike e2e",
     "typecheck": "tsc -p . --noEmit",
     "test": "node --test dist/**/*.test.js",
     "dist:dir": "npm run build:client && npm run build && electron-builder --linux --dir",
     "dist": "npm run build:client && npm run build && electron-builder --linux",
     "spike": "npm run build && electron spike/run.mjs",
     "icons": "sh build/make-icons.sh",
-    "test:packages": "sh scripts/test-packages.sh"
+    "test:packages": "sh scripts/test-packages.sh",
+    "e2e": "npm run build && node e2e/run.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

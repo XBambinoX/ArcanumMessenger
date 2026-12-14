@@ -6,6 +6,7 @@ import { loadConfig, saveConfig, type DesktopConfig } from "./config.js";
 import { installInterception, isSetupUrl, registerSetupScheme, SETUP_URL } from "./interception.js";
 import { parseServerOrigin } from "./routing.js";
 import { checkServer, normalizeServerInput, type ServerError } from "./serverCheck.js";
+import { AppTray, hasTrayHost } from "./tray.js";
 
 // Wayland's app_id: what KDE/GNOME match against the installed
 // arcanum-messenger.desktop to give the window its icon in the taskbar.
@@ -39,11 +40,18 @@ function start() {
     // didn't answer at startup.
     let startupError: ServerError | null = null;
     let mainWindow: BrowserWindow | null = null;
+    let tray: AppTray | null = null;
+    // Set once the user really quits (tray menu, or no tray to hide to), so
+    // the window's close stops meaning "hide".
+    let quitting = false;
 
     const fetchFromMain = (url: string, init: { signal: AbortSignal }) =>
         session.defaultSession.fetch(url, { ...init, bypassCustomProtocolHandlers: true });
 
-    const showSetup = () => mainWindow?.loadURL(SETUP_URL);
+    const showSetup = () => {
+        setUnread(0);
+        return mainWindow?.loadURL(SETUP_URL);
+    };
     const showMessenger = () => serverOrigin && mainWindow?.loadURL(serverOrigin + "/");
 
     // IPC from the setup page only - never from the messenger, which runs
@@ -87,6 +95,34 @@ function start() {
         if (fromMessenger(e)) showSetup();
     });
 
+    // A notification was clicked: the window may be hidden in the tray,
+    // where the page's own window.focus() can't reach it.
+    ipcMain.on("desktop:show", e => {
+        if (fromMessenger(e)) showWindow();
+    });
+
+    ipcMain.on("desktop:unread", (e, count: unknown) => {
+        if (fromMessenger(e) && Number.isInteger(count) && (count as number) >= 0) setUnread(count as number);
+    });
+
+    function setUnread(count: number) {
+        tray?.setUnread(count);
+        // The taskbar's badge, where the desktop supports it (KDE does).
+        app.setBadgeCount(count);
+    }
+
+    function showWindow() {
+        if (!mainWindow) return;
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.show();
+        mainWindow.focus();
+    }
+
+    function toggleWindow() {
+        if (mainWindow?.isVisible() && mainWindow.isFocused()) mainWindow.hide();
+        else showWindow();
+    }
+
     // Read synchronously by the preload on every page, so the client knows
     // its default language and theme before its first render.
     ipcMain.on("desktop:prefs", e => {
@@ -96,11 +132,11 @@ function start() {
         };
     });
 
-    app.on("second-instance", () => {
-        if (!mainWindow) return;
-        if (mainWindow.isMinimized()) mainWindow.restore();
-        mainWindow.focus();
-    });
+    // Starting the app again (menu, AppImage) while it sits in the tray
+    // brings the window back rather than doing nothing.
+    app.on("second-instance", () => showWindow());
+
+    app.on("before-quit", () => { quitting = true; });
 
     app.on("window-all-closed", () => app.quit());
 
@@ -124,6 +160,30 @@ function start() {
 
         mainWindow = createWindow(() => serverOrigin);
         mainWindow.on("closed", () => { mainWindow = null; });
+
+        // Closing the window hides it to the tray: the messenger keeps its
+        // connection, so messages and notifications keep coming.
+        const win = mainWindow;
+        win.on("close", event => {
+            if (tray && !quitting) {
+                event.preventDefault();
+                win.hide();
+            }
+        });
+        // So the client stops treating the open chat as being read the
+        // moment the window goes away, not 30 s later.
+        const sendVisibility = (visible: boolean) => win.webContents.send("desktop:window-visible", visible);
+        win.on("hide", () => sendVisibility(false));
+        win.on("minimize", () => sendVisibility(false));
+        win.on("show", () => sendVisibility(true));
+        win.on("restore", () => sendVisibility(true));
+
+        if (await hasTrayHost()) {
+            const trayIcons = app.isPackaged
+                ? path.join(process.resourcesPath, "tray")
+                : path.join(app.getAppPath(), "build", "tray");
+            tray = new AppTray(trayIcons, config.language ?? systemLanguage(), toggleWindow, () => app.quit());
+        }
 
         if (!serverOrigin) {
             showSetup();
@@ -164,6 +224,10 @@ function createWindow(getServerOrigin: () => string | null): BrowserWindow {
             nodeIntegration: false,
             webviewTag: false,
             preload: path.join(import.meta.dirname, "preload.cjs"),
+            // Hidden in the tray, the page must keep its timers running at
+            // full speed - throttled, SignalR's keep-alive lapses and the
+            // connection drops.
+            backgroundThrottling: false,
         },
     });
 

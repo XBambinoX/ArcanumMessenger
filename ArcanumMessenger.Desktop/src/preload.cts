@@ -10,6 +10,15 @@ contextBridge.exposeInMainWorld("arcanumDesktop", {
     platform: process.platform,
     prefs: ipcRenderer.sendSync("desktop:prefs") as { language: string; theme: string | null },
     changeServer: () => ipcRenderer.send("desktop:change-server"),
+    showWindow: () => ipcRenderer.send("desktop:show"),
+    setUnreadCount: (count: number) => ipcRenderer.send("desktop:unread", count),
+    // Returns the unsubscribe function. The page gets the bare boolean,
+    // never the IPC event.
+    onWindowVisibility: (callback: (visible: boolean) => void) => {
+        const listener = (_: unknown, visible: boolean) => callback(visible);
+        ipcRenderer.on("desktop:window-visible", listener);
+        return () => { ipcRenderer.removeListener("desktop:window-visible", listener); };
+    },
     setup: {
         state: () => ipcRenderer.invoke("setup:state"),
         connect: (input: string, prefs: { language: string; theme: string }) =>

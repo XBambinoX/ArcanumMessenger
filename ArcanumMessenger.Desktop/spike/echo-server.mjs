@@ -5,7 +5,9 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:https";
 
-const [certPath, keyPath, port] = process.argv.slice(2);
+// protocol (optional): answer /api/server as an Arcanum server speaking
+// that protocol - e2e/run.mjs uses it for the "update the app" screen.
+const [certPath, keyPath, port, protocol] = process.argv.slice(2);
 
 const json = (res, status, body) => {
     res.writeHead(status, { "content-type": "application/json" });
@@ -16,6 +18,9 @@ const server = createServer({ cert: readFileSync(certPath), key: readFileSync(ke
     const url = new URL(req.url, "https://x");
     const cookie = req.headers.cookie ?? null;
 
+    if (url.pathname === "/api/server" && protocol) {
+        return json(res, 200, { name: "arcanum", protocol: Number(protocol) });
+    }
     if (url.pathname === "/api/set-cookie") {
         res.setHeader("set-cookie", [
             "strict_c=s1; Path=/; Secure; HttpOnly; SameSite=Strict",

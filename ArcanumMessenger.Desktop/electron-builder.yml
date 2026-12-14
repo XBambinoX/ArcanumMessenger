@@ -16,6 +16,9 @@ extraResources:
   # comes from linux.icon below.
   - from: build/icons/512x512.png
     to: icon.png
+  # The tray icon, plain and with an unread badge (build/make-icons.sh).
+  - from: build/tray
+    to: tray
 linux:
   target: [AppImage, deb, rpm]
   category: Network;InstantMessaging
