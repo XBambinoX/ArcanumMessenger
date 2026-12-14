@@ -27,18 +27,21 @@ export class AppTray {
     constructor(
         private readonly iconDir: string,
         language: string | undefined,
-        onToggle: () => void,
-        onQuit: () => void,
+        private readonly onToggle: () => void,
+        private readonly onQuit: () => void,
     ) {
         this.tray = new Tray(this.icon());
         this.tray.setToolTip("Arcanum Messenger");
         this.tray.on("click", onToggle);
+        this.setLanguage(language);
+    }
 
+    setLanguage(language: string | undefined) {
         const labels = trayLabels(language);
         this.tray.setContextMenu(Menu.buildFromTemplate([
-            { label: labels.open, click: onToggle },
+            { label: labels.open, click: this.onToggle },
             { type: "separator" },
-            { label: labels.quit, click: onQuit },
+            { label: labels.quit, click: this.onQuit },
         ]));
     }
 

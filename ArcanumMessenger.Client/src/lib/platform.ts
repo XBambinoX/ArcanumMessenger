@@ -15,6 +15,9 @@ export interface ArcanumDesktop {
     // origin has nothing of its own in localStorage.
     prefs: { language: string; theme: string | null };
     changeServer(): void;
+    // The language this page shows, so the app's own menus (tray,
+    // right-click) match it.
+    setLanguage(language: string): void;
     // Brings the window up, also from the tray, where window.focus() can't.
     showWindow(): void;
     // For the tray icon's and the taskbar's badge.

@@ -5,7 +5,7 @@
 // this machine trusts. The tray checks need a desktop with a tray (KDE) and
 // are skipped without one. Prints one line per check; exits 0 if all pass.
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -146,12 +146,37 @@ async function trayTooltip(pid) {
 // ── the checks ────────────────────────────────────────────────────────────
 try {
     let [cdp, main] = await launch();
+    // Input sent from the main process: what the DevTools protocol sends
+    // goes straight to the page, past the app's key, wheel and right-click
+    // handlers.
+    const input = event => main.evaluate(`require("electron").BrowserWindow.getAllWindows()[0].webContents
+        .sendInputEvent(${JSON.stringify(event)}), true`);
     const url = await waitFor(cdp, `document.querySelector("input") && location.href`);
     report("first run opens the server screen", url === "app://setup/", url);
     const setupMedia = await cdp.evaluate(`navigator.mediaDevices.getUserMedia({ audio: true }).then(() => "granted", e => e.name)`);
     report("the server screen gets no microphone", setupMedia === "NotAllowedError", setupMedia);
+
+    // Right-click menus. popup() records the menu instead of showing it.
+    await main.evaluate(`require("electron").Menu.prototype.popup = function () { globalThis.__menu = this; }, true`);
+    const rightClick = async selector => {
+        await main.evaluate("globalThis.__menu = null");
+        const at = JSON.parse(await cdp.evaluate(`JSON.stringify((r => ({ x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }))(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect()))`));
+        for (const type of ["mouseDown", "mouseUp"]) await input({ type, ...at, button: "right", clickCount: 1 });
+        await sleep(400);
+        return main.evaluate(`globalThis.__menu?.items.map(i => i.type === "separator" ? "-" : i.label).join(" | ") ?? null`);
+    };
+    // In the system's language here, until EN is picked below.
+    const fieldMenu = await rightClick("input");
+    report("right-click in a text field: cut/copy/paste in the page's language",
+        ["Cut | Copy | Paste | - | Select All", "Ausschneiden | Kopieren | Einfügen | - | Alles auswählen",
+            "Вирізати | Копіювати | Вставити | - | Виділити все"].includes(fieldMenu), fieldMenu);
+    // Typed text: what made Electron fetch a spellcheck dictionary.
+    await cdp.evaluate(`document.querySelector("input").focus(), true`);
+    await cdp.send("Input.insertText", { text: "Hallo Welt, dies ist ein Tesst mit Feehler" });
     await cdp.evaluate(click("EN"));
     await waitFor(cdp, `document.querySelector("button[type=submit]")?.textContent === "Connect"`);
+    const englishMenu = await rightClick("input");
+    report("...and follows the page to English", englishMenu === "Cut | Copy | Paste | - | Select All", englishMenu);
 
     const errors = [
         ["http://localhost", "https://", true],
@@ -172,6 +197,8 @@ try {
         await waitFor(cdp, alertText);
         const link = await cdp.evaluate(`document.querySelector("a")?.href`);
         report("outdated app -> download link", link?.includes("/releases/latest"), link);
+        const linkMenu = await rightClick("a");
+        report("right-click on a link: copy link", linkMenu === "Copy Link", linkMenu);
     }
 
     await cdp.evaluate(typeAndConnect(server));
@@ -244,13 +271,9 @@ try {
     // Text size
     const zoomOf = () => main.evaluate(`Math.round(require("electron").BrowserWindow.getAllWindows()[0].webContents.getZoomFactor() * 100)`);
     const savedZoom = () => JSON.parse(readFileSync(path.join(userData, "config.json"), "utf8")).zoom;
-    // Input sent from the main process: what the DevTools protocol sends
-    // goes straight to the page, past the app's key and wheel handlers.
-    const input = event => main.evaluate(`require("electron").BrowserWindow.getAllWindows()[0].webContents
-        .sendInputEvent(${JSON.stringify({ ...event, modifiers: ["control"] })}), true`);
     const ctrlKey = async key => {
-        await input({ type: "keyDown", keyCode: key });
-        await input({ type: "keyUp", keyCode: key });
+        await input({ type: "keyDown", keyCode: key, modifiers: ["control"] });
+        await input({ type: "keyUp", keyCode: key, modifiers: ["control"] });
         await sleep(300);
     };
     // Half a notch: sendInputEvent follows every wheel event with a
@@ -258,7 +281,7 @@ try {
     // per whole notch - so 0.5 + 0.5 is one step, as one notch of a real
     // wheel is.
     const ctrlWheel = async notches => {
-        await input({ type: "mouseWheel", x: 300, y: 300, deltaY: notches * 240, wheelTicksY: notches, canScroll: true });
+        await input({ type: "mouseWheel", x: 300, y: 300, deltaY: notches * 240, wheelTicksY: notches, canScroll: true, modifiers: ["control"] });
         await sleep(300);
     };
     await cdp.evaluate(`window.__zoom = []; window.arcanumDesktop.zoom.onChange(f => window.__zoom.push(f)); true`);
@@ -288,6 +311,18 @@ try {
     await waitFor(cdp, `location.origin === ${JSON.stringify(server)} && !!document.querySelector("footer p")`);
 
     // Tray
+    // Window size and state
+    const winEval = expr => main.evaluate(`(w => ${expr})(require("electron").BrowserWindow.getAllWindows()[0])`);
+    const savedWindow = () => JSON.parse(readFileSync(path.join(userData, "config.json"), "utf8")).window;
+    await winEval("(w.setSize(1000, 700), true)");
+    await sleep(1200);
+    report("the window's size is remembered", savedWindow()?.width === 1000 && savedWindow()?.height === 700,
+        JSON.stringify(savedWindow()));
+    await winEval("(w.maximize(), true)");
+    await sleep(1200);
+    report("...and that it's maximized", savedWindow()?.maximized === true && savedWindow()?.width === 1000,
+        JSON.stringify(savedWindow()));
+
     const mainPid = await main.evaluate("process.pid");
     const ourTray = () => trayTooltip(mainPid);
     const tray = await ourTray();
@@ -309,8 +344,10 @@ try {
         report("...and the page keeps running", (await cdp.evaluate(`location.origin`)) === server);
 
         const second = spawn(electron, [root, `--user-data-dir=${userData}`], { stdio: "ignore" });
+        // Listening from the start: it may be gone before the window is back.
+        const secondExit = new Promise(r => second.once("exit", r));
         report("starting the app again brings the window back", !!await waitFor(cdp, `window.__visible === true`, 10000));
-        await new Promise(r => second.once("exit", r));
+        report("...and the second copy steps aside", await Promise.race([secondExit.then(() => true), sleep(10000).then(() => false)]));
     }
     cdp.close();
     main.close();
@@ -321,6 +358,12 @@ try {
     const restarted = await waitFor(cdp, `location.origin === ${JSON.stringify(server)} && location.pathname`);
     report("restart goes straight to the saved server", !!restarted, restarted);
     report("...with the text size it had", await zoomOf() === 125, `${await zoomOf()}%`);
+    await waitFor(main, `require("electron").BrowserWindow.getAllWindows()[0]?.isMaximized()`, 5000);
+    const reopened = JSON.parse(await winEval("JSON.stringify({ maximized: w.isMaximized(), restoreSize: w.getNormalBounds() })") ?? "{}");
+    report("...maximized as it was left, keeping its size for un-maximizing", reopened.maximized === true
+        && reopened.restoreSize?.width === 1000 && reopened.restoreSize?.height === 700, JSON.stringify(reopened));
+    const dictionaries = existsSync(path.join(userData, "Dictionaries")) ? readdirSync(path.join(userData, "Dictionaries")) : [];
+    report("no spellcheck dictionary was fetched", dictionaries.length === 0, dictionaries.join(", ") || "none");
     cdp.close();
     main.close();
 } finally {

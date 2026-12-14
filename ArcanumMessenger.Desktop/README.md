@@ -57,10 +57,11 @@ npm run build:client && npm run e2e   # the whole app, against the server at htt
 ```
 
 `npm run e2e` runs the real app with a throwaway profile and walks the
-server screen, the start screen, text size (keys, wheel, settings) and the
-tray (hide on close, unread badge, second launch). It needs a running
-server this machine trusts (`E2E_SERVER` to point elsewhere); the tray
-checks are skipped on desktops without a tray.
+server screen, the start screen, microphone and camera (Chromium's fake
+ones), text size, right-click menus, the window's size and the tray (hide
+on close, unread badge, second launch). It needs a running server this
+machine trusts (`E2E_SERVER` to point elsewhere); the tray checks are
+skipped on desktops without a tray.
 
 `npm run spike` starts `spike/echo-server.mjs` on `https://localhost:8443`
 with the installer's certificate (`~/.arcanum/certs`, or pass

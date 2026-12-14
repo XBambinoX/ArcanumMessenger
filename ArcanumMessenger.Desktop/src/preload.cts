@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld("arcanumDesktop", {
     platform: process.platform,
     prefs: ipcRenderer.sendSync("desktop:prefs") as { language: string; theme: string | null },
     changeServer: () => ipcRenderer.send("desktop:change-server"),
+    // The language the page shows, for the tray and right-click menus.
+    setLanguage: (language: string) => ipcRenderer.send("desktop:language", language),
     showWindow: () => ipcRenderer.send("desktop:show"),
     setUnreadCount: (count: number) => ipcRenderer.send("desktop:unread", count),
     // Returns the unsubscribe function. The page gets the bare boolean,

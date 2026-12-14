@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseServerOrigin } from "./routing.js";
+import { parseWindowState, type WindowState } from "./windowState.js";
 import { isZoomLevel } from "./zoom.js";
 
 // ~/.config/Arcanum Messenger/config.json
@@ -8,11 +9,13 @@ export interface DesktopConfig {
     server?: string;
     // What the user picked on the server screen, so the messenger itself
     // opens in the same language and theme - it lives on another origin
-    // and can't read the server screen's localStorage.
+    // and can't read the server screen's localStorage. The language then
+    // follows whichever page is open, for the tray and right-click menus.
     language?: string;
     theme?: string;
     // Text size, as the window's zoom factor (one of ZOOM_LEVELS).
     zoom?: number;
+    window?: WindowState;
 }
 
 export function loadConfig(file: string): DesktopConfig {
@@ -31,6 +34,8 @@ export function loadConfig(file: string): DesktopConfig {
     if (typeof r.language === "string") config.language = r.language;
     if (typeof r.theme === "string") config.theme = r.theme;
     if (isZoomLevel(r.zoom)) config.zoom = r.zoom;
+    const window = parseWindowState(r.window);
+    if (window) config.window = window;
     return config;
 }
 

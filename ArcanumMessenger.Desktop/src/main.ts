@@ -1,12 +1,17 @@
-import { app, BrowserWindow, ipcMain, Menu, session, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import {
+    app, BrowserWindow, clipboard, ipcMain, Menu, screen, session, shell,
+    type IpcMainEvent, type IpcMainInvokeEvent, type MenuItemConstructorOptions,
+} from "electron";
 import os from "node:os";
 import path from "node:path";
 import { announceNewIcon, dataHome, integrateAppImage } from "./appImage.js";
 import { loadConfig, saveConfig, type DesktopConfig } from "./config.js";
+import { contextMenuItems } from "./contextMenu.js";
 import { installInterception, isSetupUrl, registerSetupScheme, SETUP_URL } from "./interception.js";
 import { parseServerOrigin } from "./routing.js";
 import { checkServer, normalizeServerInput, type ServerError } from "./serverCheck.js";
 import { AppTray, hasTrayHost } from "./tray.js";
+import { initialBounds, MIN_SIZE, type WindowState } from "./windowState.js";
 import { DEFAULT_ZOOM, isZoomLevel, stepZoom, ZOOM_LEVELS, zoomKey } from "./zoom.js";
 
 // Wayland's app_id: what KDE/GNOME match against the installed
@@ -122,6 +127,15 @@ function start() {
         if (fromMessenger(e) && Number.isInteger(count) && (count as number) >= 0) setUnread(count as number);
     });
 
+    // The language the open page shows - it can change in the messenger's
+    // settings - so the tray and right-click menus speak it too.
+    ipcMain.on("desktop:language", (e, language: unknown) => {
+        if (!(fromSetup(e) || fromMessenger(e)) || !isAppLanguage(language) || language === config.language) return;
+        config = { ...config, language };
+        saveConfig(configFile, config);
+        tray?.setLanguage(language);
+    });
+
     // Text size, from the settings' slider.
     ipcMain.handle("desktop:zoom-get", e => fromMessenger(e) ? { factor: zoom(), levels: ZOOM_LEVELS } : null);
     ipcMain.on("desktop:zoom-set", (e, factor: unknown) => {
@@ -191,19 +205,56 @@ function start() {
 
         const ses = session.defaultSession;
         installInterception(ses, () => serverOrigin, clientRoot);
+        // Electron's spellchecker fetches its dictionaries from Google's
+        // servers - not something a private messenger should do behind
+        // the user's back. Switching it off isn't enough: a dictionary is
+        // fetched for every language on its list (the system's, to begin
+        // with) all the same. With the list empty, nothing is.
+        ses.setSpellCheckerEnabled(false);
+        ses.setSpellCheckerLanguages([]);
 
         ses.setPermissionRequestHandler((wc, permission, callback) => {
             const allowed = ["media", "notifications", "clipboard-sanitized-write", "fullscreen"];
             callback(originOf(wc.getURL()) === serverOrigin && allowed.includes(permission));
         });
 
-        mainWindow = createWindow(() => serverOrigin);
+        mainWindow = createWindow(() => serverOrigin, config.window);
         mainWindow.on("closed", () => { mainWindow = null; });
+        const win = mainWindow;
+
+        // Remember the window as it's left, to open it that way next time.
+        // Wayland neither tells an app where its window is nor lets it put
+        // it anywhere, so there it's the size and maximized only.
+        const placeable = !(process.platform === "linux" && process.env.WAYLAND_DISPLAY
+            && app.commandLine.getSwitchValue("ozone-platform") !== "x11");
+        let rememberTimer: NodeJS.Timeout | undefined;
+        const rememberWindow = () => {
+            clearTimeout(rememberTimer);
+            // Minimized or a fullscreen video isn't how it should reopen.
+            if (win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return;
+            const bounds = win.getNormalBounds();
+            const state: WindowState = { width: bounds.width, height: bounds.height, maximized: win.isMaximized() };
+            if (placeable) {
+                state.x = bounds.x;
+                state.y = bounds.y;
+            }
+            if (JSON.stringify(state) === JSON.stringify(config.window)) return;
+            config = { ...config, window: state };
+            saveConfig(configFile, config);
+        };
+        const rememberSoon = () => {
+            clearTimeout(rememberTimer);
+            rememberTimer = setTimeout(rememberWindow, 500);
+        };
+        win.on("resize", rememberSoon);
+        win.on("move", rememberSoon);
+        win.on("maximize", rememberSoon);
+        win.on("unmaximize", rememberSoon);
 
         // Closing the window hides it to the tray: the messenger keeps its
         // connection, so messages and notifications keep coming.
-        const win = mainWindow;
         win.on("close", event => {
+            rememberWindow();
             if (tray && !quitting) {
                 event.preventDefault();
                 win.hide();
@@ -227,6 +278,17 @@ function start() {
             if (!key) return;
             event.preventDefault();
             setZoom(key === "reset" ? DEFAULT_ZOOM : stepZoom(zoom(), key === "in" ? 1 : -1));
+        });
+
+        // Right-click: Cut/Copy/Paste in text fields, Copy Link on links.
+        wc.on("context-menu", (_, params) => {
+            const items = contextMenuItems(params, config.language ?? systemLanguage());
+            if (items.length === 0) return;
+            Menu.buildFromTemplate(items.map((item): MenuItemConstructorOptions => {
+                if (item === "separator") return { type: "separator" };
+                if (item.action === "copyLink") return { label: item.label, click: () => clipboard.writeText(params.linkURL) };
+                return { label: item.label, role: item.action, enabled: item.enabled };
+            })).popup({ window: win });
         });
 
         if (await hasTrayHost()) {
@@ -258,13 +320,12 @@ function windowIcon(): string {
         : path.join(app.getAppPath(), "build", "icons", "512x512.png");
 }
 
-function createWindow(getServerOrigin: () => string | null): BrowserWindow {
+function createWindow(getServerOrigin: () => string | null, state: WindowState | undefined): BrowserWindow {
     const win = new BrowserWindow({
         icon: windowIcon(),
-        width: 1280,
-        height: 820,
-        minWidth: 420,
-        minHeight: 560,
+        ...initialBounds(state, screen.getAllDisplays().map(d => d.workArea)),
+        minWidth: MIN_SIZE.width,
+        minHeight: MIN_SIZE.height,
         title: "Arcanum Messenger",
         show: false,
         autoHideMenuBar: true,
@@ -277,6 +338,8 @@ function createWindow(getServerOrigin: () => string | null): BrowserWindow {
             preload: path.join(import.meta.dirname, "preload.cjs"),
             // Not even from code, in a release build.
             devTools: !app.isPackaged,
+            // See setSpellCheckerEnabled in start().
+            spellcheck: false,
             // Hidden in the tray, the page must keep its timers running at
             // full speed - throttled, SignalR's keep-alive lapses and the
             // connection drops.
@@ -284,7 +347,10 @@ function createWindow(getServerOrigin: () => string | null): BrowserWindow {
         },
     });
 
-    win.once("ready-to-show", () => win.show());
+    win.once("ready-to-show", () => {
+        if (state?.maximized) win.maximize();
+        win.show();
+    });
 
     // The page itself may only move around inside the messenger; switching
     // between it and the server screen is done from here with loadURL,
@@ -317,9 +383,13 @@ function originOf(url: string): string | null {
 function systemLanguage(): string {
     for (const tag of app.getPreferredSystemLanguages()) {
         const lang = tag.slice(0, 2).toLowerCase();
-        if (lang === "uk" || lang === "de" || lang === "en") return lang;
+        if (isAppLanguage(lang)) return lang;
     }
     return "en";
+}
+
+function isAppLanguage(value: unknown): value is string {
+    return value === "en" || value === "uk" || value === "de";
 }
 
 function openExternal(url: string) {
