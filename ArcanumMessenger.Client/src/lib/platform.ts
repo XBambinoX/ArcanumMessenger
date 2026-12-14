@@ -22,6 +22,13 @@ export interface ArcanumDesktop {
     // false when the window is hidden to the tray or minimized. The page
     // keeps running then, and document.visibilityState stays "visible".
     onWindowVisibility(callback: (visible: boolean) => void): () => void;
+    // Text size: the window's zoom factor, one of `levels`. Ctrl +/−/0 and
+    // Ctrl + mouse wheel change it too; onChange hears about every change.
+    zoom: {
+        get(): Promise<{ factor: number; levels: number[] } | null>;
+        set(factor: number): void;
+        onChange(callback: (factor: number) => void): () => void;
+    };
     // Only answered on the server screen (app://setup).
     setup: {
         state(): Promise<{ current: string | null; error: ServerError | null }>;

@@ -7,6 +7,7 @@ import { installInterception, isSetupUrl, registerSetupScheme, SETUP_URL } from 
 import { parseServerOrigin } from "./routing.js";
 import { checkServer, normalizeServerInput, type ServerError } from "./serverCheck.js";
 import { AppTray, hasTrayHost } from "./tray.js";
+import { DEFAULT_ZOOM, isZoomLevel, stepZoom, ZOOM_LEVELS, zoomKey } from "./zoom.js";
 
 // Wayland's app_id: what KDE/GNOME match against the installed
 // arcanum-messenger.desktop to give the window its icon in the taskbar.
@@ -58,7 +59,7 @@ function start() {
     // on whatever origin the user typed in.
     const fromSetup = (e: IpcMainEvent | IpcMainInvokeEvent) =>
         e.senderFrame !== null && e.senderFrame.parent === null && isSetupUrl(e.senderFrame.url);
-    const fromMessenger = (e: IpcMainEvent) =>
+    const fromMessenger = (e: IpcMainEvent | IpcMainInvokeEvent) =>
         serverOrigin !== null && e.senderFrame !== null && e.senderFrame.parent === null
         && originOf(e.senderFrame.url) === serverOrigin;
 
@@ -76,6 +77,7 @@ function start() {
 
         const p = (typeof prefs === "object" && prefs !== null ? prefs : {}) as Record<string, unknown>;
         config = {
+            ...config,
             server: result.origin,
             language: typeof p.language === "string" ? p.language : config.language,
             theme: typeof p.theme === "string" ? p.theme : config.theme,
@@ -104,6 +106,27 @@ function start() {
     ipcMain.on("desktop:unread", (e, count: unknown) => {
         if (fromMessenger(e) && Number.isInteger(count) && (count as number) >= 0) setUnread(count as number);
     });
+
+    // Text size, from the settings' slider.
+    ipcMain.handle("desktop:zoom-get", e => fromMessenger(e) ? { factor: zoom(), levels: ZOOM_LEVELS } : null);
+    ipcMain.on("desktop:zoom-set", (e, factor: unknown) => {
+        if (fromMessenger(e) && isZoomLevel(factor)) setZoom(factor);
+    });
+
+    const zoom = () => config.zoom ?? DEFAULT_ZOOM;
+
+    // The whole window's zoom, kept in config.json. Chromium keeps zoom per
+    // site, and the server screen and the messenger are different sites,
+    // so it's also applied again on every page load.
+    function setZoom(factor: number) {
+        if (factor !== zoom()) {
+            config = { ...config, zoom: factor };
+            saveConfig(configFile, config);
+        }
+        mainWindow?.webContents.setZoomFactor(factor);
+        // So an open settings page moves its slider along.
+        mainWindow?.webContents.send("desktop:zoom", factor);
+    }
 
     function setUnread(count: number) {
         tray?.setUnread(count);
@@ -177,6 +200,18 @@ function start() {
         win.on("minimize", () => sendVisibility(false));
         win.on("show", () => sendVisibility(true));
         win.on("restore", () => sendVisibility(true));
+
+        // Text size from the keyboard and Ctrl + mouse wheel, as in a
+        // browser. Handled before the page and the menu see the keys.
+        const wc = win.webContents;
+        wc.on("did-navigate", () => wc.setZoomFactor(zoom()));
+        wc.on("zoom-changed", (_, direction) => setZoom(stepZoom(zoom(), direction === "in" ? 1 : -1)));
+        wc.on("before-input-event", (event, input) => {
+            const key = zoomKey(input);
+            if (!key) return;
+            event.preventDefault();
+            setZoom(key === "reset" ? DEFAULT_ZOOM : stepZoom(zoom(), key === "in" ? 1 : -1));
+        });
 
         if (await hasTrayHost()) {
             const trayIcons = app.isPackaged

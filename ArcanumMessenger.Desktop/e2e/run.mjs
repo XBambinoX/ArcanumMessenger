@@ -96,7 +96,7 @@ function connect(url, consoleApi = false) {
     });
     const evaluate = async expr => (await send("Runtime.evaluate",
         { expression: expr, awaitPromise: true, returnByValue: true, includeCommandLineAPI: consoleApi })).result?.result?.value;
-    return new Promise(resolve => { ws.onopen = () => resolve({ evaluate, close: () => ws.close() }); });
+    return new Promise(resolve => { ws.onopen = () => resolve({ send, evaluate, close: () => ws.close() }); });
 }
 
 async function waitFor(cdp, expr, ms = 15000) {
@@ -117,26 +117,28 @@ const find = text => `[...document.querySelectorAll("button, a")].find(b => b.te
 const click = text => `${find(text)}?.click() ?? true`;
 const alertText = `document.querySelector("[role=alert]")?.textContent`;
 
-// The tray as the desktop sees it: our StatusNotifierItem's tooltip.
+// The tray as the desktop sees it: the tooltip of the StatusNotifierItem
+// that process `pid` put there (an everyday Arcanum may be in the tray too).
+// undefined: no tray on this desktop; null: no item from that process.
 function dbus(...args) {
     return new Promise(resolve => execFile("dbus-send", ["--session", "--print-reply", ...args], { timeout: 3000 },
         (err, stdout) => resolve(err ? null : stdout)));
 }
-async function trayTooltips() {
+async function trayTooltip(pid) {
     const list = await dbus("--dest=org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher",
         "org.freedesktop.DBus.Properties.Get", "string:org.kde.StatusNotifierWatcher", "string:RegisteredStatusNotifierItems");
-    if (!list) return null;
-    const tips = [];
+    if (!list) return undefined;
     for (const [, item] of list.matchAll(/string "([^"]+)"/g)) {
         const slash = item.indexOf("/");
         const [dest, objPath] = slash > 0 ? [item.slice(0, slash), item.slice(slash)] : [item, "/StatusNotifierItem"];
-        const tip = await dbus(`--dest=${dest}`, objPath, "org.freedesktop.DBus.Properties.Get",
+        const owner = await dbus("--dest=org.freedesktop.DBus", "/org/freedesktop/DBus",
+            "org.freedesktop.DBus.GetConnectionUnixProcessID", `string:${dest}`);
+        if (!owner?.includes(`uint32 ${pid}`)) continue;
+        return await dbus(`--dest=${dest}`, objPath, "org.freedesktop.DBus.Properties.Get",
             "string:org.kde.StatusNotifierItem", "string:ToolTip");
-        if (tip) tips.push(tip);
     }
-    return tips;
+    return null;
 }
-const ourTray = async () => (await trayTooltips())?.find(t => t.includes("Arcanum Messenger")) ?? null;
 
 // ── the checks ────────────────────────────────────────────────────────────
 try {
@@ -181,12 +183,60 @@ try {
     await cdp.evaluate(click("Back"));
     report("Back -> messenger again", !!await waitFor(cdp, `location.origin === ${JSON.stringify(server)} && !!document.querySelector("footer p")`));
 
+    // Text size
+    const zoomOf = () => main.evaluate(`Math.round(require("electron").BrowserWindow.getAllWindows()[0].webContents.getZoomFactor() * 100)`);
+    const savedZoom = () => JSON.parse(readFileSync(path.join(userData, "config.json"), "utf8")).zoom;
+    // Input sent from the main process: what the DevTools protocol sends
+    // goes straight to the page, past the app's key and wheel handlers.
+    const input = event => main.evaluate(`require("electron").BrowserWindow.getAllWindows()[0].webContents
+        .sendInputEvent(${JSON.stringify({ ...event, modifiers: ["control"] })}), true`);
+    const ctrlKey = async key => {
+        await input({ type: "keyDown", keyCode: key });
+        await input({ type: "keyUp", keyCode: key });
+        await sleep(300);
+    };
+    // Half a notch: sendInputEvent follows every wheel event with a
+    // "scroll ended" one carrying the same notches, and Chromium zooms once
+    // per whole notch - so 0.5 + 0.5 is one step, as one notch of a real
+    // wheel is.
+    const ctrlWheel = async notches => {
+        await input({ type: "mouseWheel", x: 300, y: 300, deltaY: notches * 240, wheelTicksY: notches, canScroll: true });
+        await sleep(300);
+    };
+    await cdp.evaluate(`window.__zoom = []; window.arcanumDesktop.zoom.onChange(f => window.__zoom.push(f)); true`);
+    await ctrlKey("=");
+    report("Ctrl = makes the text bigger, and it's saved", await zoomOf() === 110 && savedZoom() === 1.1, `${await zoomOf()}%, saved ${savedZoom()}`);
+    await ctrlKey("-");
+    await ctrlKey("-");
+    report("Ctrl - makes it smaller", await zoomOf() === 90, `${await zoomOf()}%`);
+    await ctrlKey("0");
+    report("Ctrl 0 goes back to 100%", await zoomOf() === 100 && savedZoom() === 1, `${await zoomOf()}%, saved ${savedZoom()}`);
+    await cdp.evaluate(`window.arcanumDesktop.zoom.set(1.25), true`);
+    await sleep(300);
+    report("the settings slider's size applies", await zoomOf() === 125 && savedZoom() === 1.25, `${await zoomOf()}%`);
+    await cdp.evaluate(`window.arcanumDesktop.zoom.set(1.3), true`);
+    await sleep(300);
+    report("a size between the stops is refused", await zoomOf() === 125, `${await zoomOf()}%`);
+    await ctrlWheel(0.5);
+    const wheeledUp = await zoomOf();
+    await ctrlWheel(-0.5);
+    report("Ctrl + mouse wheel zooms both ways", wheeledUp === 150 && await zoomOf() === 125, `${wheeledUp}% then ${await zoomOf()}%`);
+    const heard = await cdp.evaluate(`window.__zoom.join(" ")`);
+    report("the page hears every change (for the slider)", heard === "1.1 1 0.9 1 1.25 1.5 1.25", heard);
+    await cdp.evaluate(click("Change"));
+    await waitFor(cdp, `location.href === "app://setup/" && !!${find("Back")}`);
+    report("the server screen has the same text size", await zoomOf() === 125, `${await zoomOf()}%`);
+    await cdp.evaluate(click("Back"));
+    await waitFor(cdp, `location.origin === ${JSON.stringify(server)} && !!document.querySelector("footer p")`);
+
     // Tray
+    const mainPid = await main.evaluate("process.pid");
+    const ourTray = () => trayTooltip(mainPid);
     const tray = await ourTray();
-    if (tray === null && (await trayTooltips()) === null) {
+    if (tray === undefined) {
         skip("tray", "no StatusNotifierWatcher on this desktop");
     } else {
-        report("tray icon registered with the desktop", !!tray);
+        report("tray icon registered with the desktop", tray?.includes("Arcanum Messenger"));
         await cdp.evaluate(`window.arcanumDesktop.setUnreadCount(3), true`);
         await sleep(500);
         const badged = await ourTray();
@@ -212,6 +262,7 @@ try {
     [cdp, main] = await launch();
     const restarted = await waitFor(cdp, `location.origin === ${JSON.stringify(server)} && location.pathname`);
     report("restart goes straight to the saved server", !!restarted, restarted);
+    report("...with the text size it had", await zoomOf() === 125, `${await zoomOf()}%`);
     cdp.close();
     main.close();
 } finally {

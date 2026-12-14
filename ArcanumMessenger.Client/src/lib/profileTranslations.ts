@@ -47,6 +47,8 @@ export interface ProfilePanelTranslation {
     themeSystem: string;
     themeDark: string;
     themeLight: string;
+    textSizeHeading: string;
+    textSizeHint: string;
     micHeading: string;
     micDefaultOption: string;
     micPermissionHint: string;
@@ -171,6 +173,8 @@ export const PROFILE_PANEL_TRANSLATIONS: Record<Language, ProfilePanelTranslatio
         themeSystem: "System",
         themeDark: "Dark",
         themeLight: "Light",
+        textSizeHeading: "Text size",
+        textSizeHint: "Also Ctrl + and Ctrl − or Ctrl + mouse wheel; Ctrl 0 goes back to 100%.",
         micHeading: "Microphone",
         micDefaultOption: "System default",
         micPermissionHint: "Send a voice message once to see your microphones here",
@@ -226,6 +230,8 @@ export const PROFILE_PANEL_TRANSLATIONS: Record<Language, ProfilePanelTranslatio
         themeSystem: "Системна",
         themeDark: "Темна",
         themeLight: "Світла",
+        textSizeHeading: "Розмір тексту",
+        textSizeHint: "Також Ctrl + і Ctrl − або Ctrl + колесо миші; Ctrl 0 повертає 100%.",
         micHeading: "Мікрофон",
         micDefaultOption: "Системний за замовчуванням",
         micPermissionHint: "Надішліть голосове повідомлення хоча б раз, щоб побачити тут ваші мікрофони",
@@ -281,6 +287,8 @@ export const PROFILE_PANEL_TRANSLATIONS: Record<Language, ProfilePanelTranslatio
         themeSystem: "System",
         themeDark: "Dunkel",
         themeLight: "Hell",
+        textSizeHeading: "Textgröße",
+        textSizeHint: "Auch mit Strg + und Strg − oder Strg + Mausrad; Strg 0 stellt 100 % wieder her.",
         micHeading: "Mikrofon",
         micDefaultOption: "Systemstandard",
         micPermissionHint: "Sende einmal eine Sprachnachricht, um deine Mikrofone hier zu sehen",

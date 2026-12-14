@@ -19,6 +19,16 @@ contextBridge.exposeInMainWorld("arcanumDesktop", {
         ipcRenderer.on("desktop:window-visible", listener);
         return () => { ipcRenderer.removeListener("desktop:window-visible", listener); };
     },
+    // Text size: the window's zoom factor, one of `levels`.
+    zoom: {
+        get: () => ipcRenderer.invoke("desktop:zoom-get") as Promise<{ factor: number; levels: number[] } | null>,
+        set: (factor: number) => ipcRenderer.send("desktop:zoom-set", factor),
+        onChange: (callback: (factor: number) => void) => {
+            const listener = (_: unknown, factor: number) => callback(factor);
+            ipcRenderer.on("desktop:zoom", listener);
+            return () => { ipcRenderer.removeListener("desktop:zoom", listener); };
+        },
+    },
     setup: {
         state: () => ipcRenderer.invoke("setup:state"),
         connect: (input: string, prefs: { language: string; theme: string }) =>

@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseServerOrigin } from "./routing.js";
+import { isZoomLevel } from "./zoom.js";
 
 // ~/.config/Arcanum Messenger/config.json
 export interface DesktopConfig {
@@ -10,6 +11,8 @@ export interface DesktopConfig {
     // and can't read the server screen's localStorage.
     language?: string;
     theme?: string;
+    // Text size, as the window's zoom factor (one of ZOOM_LEVELS).
+    zoom?: number;
 }
 
 export function loadConfig(file: string): DesktopConfig {
@@ -27,6 +30,7 @@ export function loadConfig(file: string): DesktopConfig {
     if (server) config.server = server;
     if (typeof r.language === "string") config.language = r.language;
     if (typeof r.theme === "string") config.theme = r.theme;
+    if (isZoomLevel(r.zoom)) config.zoom = r.zoom;
     return config;
 }
 
