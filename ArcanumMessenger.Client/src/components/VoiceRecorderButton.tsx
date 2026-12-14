@@ -4,6 +4,7 @@ import { useLanguage } from "../lib/language";
 import { CHAT_WINDOW_TRANSLATIONS, type ChatWindowTranslation } from "../lib/chatWindowTranslations";
 import { formatAudioTime } from "./EncryptedMedia";
 import { getUserMediaWithPreferredMic } from "../lib/micPreference";
+import { isDesktop } from "../lib/platform";
 import { WavRecorder } from "../lib/wavRecorder";
 import styles from "./VoiceRecorderButton.module.css";
 
@@ -50,6 +51,9 @@ function describeMediaError(err: unknown, mode: "voice" | "video", tr: ChatWindo
     if (name === "NotReadableError" || name === "TrackStartError") {
         return mode === "video" ? tr.cameraInUse : tr.micInUse;
     }
+    // The desktop app grants the microphone and camera itself, so there
+    // it's the system (or the device) saying no, not a browser setting.
+    if (isDesktop) return mode === "video" ? tr.cameraBlockedDesktop : tr.micBlockedDesktop;
     // NotAllowedError/SecurityError/PermissionDeniedError, or anything
     // unrecognized - permission is by far the most common real cause.
     return mode === "video" ? tr.cameraPermissionDenied : tr.micPermissionDenied;

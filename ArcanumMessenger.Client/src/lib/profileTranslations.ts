@@ -52,6 +52,9 @@ export interface ProfilePanelTranslation {
     micHeading: string;
     micDefaultOption: string;
     micPermissionHint: string;
+    // Desktop: device names show without asking first, so an empty list
+    // just means there's no microphone.
+    micNoneDesktop: string;
     micMobileLimitationNote: string;
     everyoneOption: string;
     myContactsOption: string;
@@ -178,6 +181,7 @@ export const PROFILE_PANEL_TRANSLATIONS: Record<Language, ProfilePanelTranslatio
         micHeading: "Microphone",
         micDefaultOption: "System default",
         micPermissionHint: "Send a voice message once to see your microphones here",
+        micNoneDesktop: "No microphone found",
         micMobileLimitationNote: "On most phone browsers only one generic microphone entry is available here, not each physical device - this only really lets you pick between devices on desktop.",
         everyoneOption: "Everyone",
         myContactsOption: "My Contacts",
@@ -235,6 +239,7 @@ export const PROFILE_PANEL_TRANSLATIONS: Record<Language, ProfilePanelTranslatio
         micHeading: "Мікрофон",
         micDefaultOption: "Системний за замовчуванням",
         micPermissionHint: "Надішліть голосове повідомлення хоча б раз, щоб побачити тут ваші мікрофони",
+        micNoneDesktop: "Мікрофон не знайдено",
         micMobileLimitationNote: "У більшості мобільних браузерів тут доступний лише один загальний пункт мікрофона, а не кожен фізичний пристрій окремо - реальний вибір між пристроями працює тільки на комп'ютері.",
         everyoneOption: "Усі",
         myContactsOption: "Мої контакти",
@@ -292,6 +297,7 @@ export const PROFILE_PANEL_TRANSLATIONS: Record<Language, ProfilePanelTranslatio
         micHeading: "Mikrofon",
         micDefaultOption: "Systemstandard",
         micPermissionHint: "Sende einmal eine Sprachnachricht, um deine Mikrofone hier zu sehen",
+        micNoneDesktop: "Kein Mikrofon gefunden",
         micMobileLimitationNote: "Auf den meisten Handy-Browsern gibt es hier nur einen allgemeinen Mikrofon-Eintrag statt jedes einzelnen Geräts - eine echte Auswahl zwischen Geräten funktioniert nur am Desktop.",
         everyoneOption: "Alle",
         myContactsOption: "Meine Kontakte",

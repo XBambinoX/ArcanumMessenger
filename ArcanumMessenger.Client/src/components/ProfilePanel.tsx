@@ -1039,9 +1039,9 @@ export default function ProfilePanel({ profile, onClose, onLogout, onUsernameCha
                                 ))}
                             </select>
                         ) : (
-                            <p className={styles.note}>{tr.micPermissionHint}</p>
+                            <p className={styles.note}>{desktop ? tr.micNoneDesktop : tr.micPermissionHint}</p>
                         )}
-                        <p className={styles.note}>{tr.micMobileLimitationNote}</p>
+                        {!desktop && <p className={styles.note}>{tr.micMobileLimitationNote}</p>}
                     </div>
                 );
 

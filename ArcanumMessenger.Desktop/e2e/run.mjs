@@ -56,7 +56,10 @@ try {
 // ── driving the app ───────────────────────────────────────────────────────
 let app;
 function launch(extraEnv = {}) {
-    app = spawn(electron, [`--inspect=${mainPort}`, root, `--user-data-dir=${userData}`, `--remote-debugging-port=${port}`],
+    // Chromium's stand-in camera and microphone (a test pattern and a beep):
+    // the checks never open this machine's real ones.
+    app = spawn(electron, [`--inspect=${mainPort}`, root, `--user-data-dir=${userData}`, `--remote-debugging-port=${port}`,
+        "--use-fake-device-for-media-stream"],
         { stdio: "ignore", env: { ...process.env, ARCANUM_SERVER: "", ...extraEnv } });
     return attach();
 }
@@ -145,6 +148,8 @@ try {
     let [cdp, main] = await launch();
     const url = await waitFor(cdp, `document.querySelector("input") && location.href`);
     report("first run opens the server screen", url === "app://setup/", url);
+    const setupMedia = await cdp.evaluate(`navigator.mediaDevices.getUserMedia({ audio: true }).then(() => "granted", e => e.name)`);
+    report("the server screen gets no microphone", setupMedia === "NotAllowedError", setupMedia);
     await cdp.evaluate(click("EN"));
     await waitFor(cdp, `document.querySelector("button[type=submit]")?.textContent === "Connect"`);
 
@@ -182,6 +187,59 @@ try {
         `location.href === "app://setup/" && document.querySelector("input")?.value === ${JSON.stringify(serverHost)} && !!${find("Back")}`));
     await cdp.evaluate(click("Back"));
     report("Back -> messenger again", !!await waitFor(cdp, `location.origin === ${JSON.stringify(server)} && !!document.querySelector("footer p")`));
+
+    // Microphone and camera, as the messenger uses them: voice messages
+    // (WAV through a ScriptProcessor), video notes (MediaRecorder), and the
+    // microphone list in the settings.
+    const media = await cdp.evaluate(`(async () => {
+        const r = {};
+        const before = await navigator.mediaDevices.enumerateDevices();
+        r.labelsBefore = before.filter(d => d.kind === "audioinput").every(d => d.label !== "");
+        r.permission = (await navigator.permissions.query({ name: "microphone" })).state;
+        const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+        r.mic = mic.getAudioTracks().length;
+        const ctx = new AudioContext({ sampleRate: 24000 });
+        const proc = ctx.createScriptProcessor(4096, 1, 1);
+        ctx.createMediaStreamSource(mic).connect(proc);
+        proc.connect(ctx.destination);
+        r.voiceSamples = await new Promise(res => {
+            let peak = 0, n = 0;
+            proc.onaudioprocess = e => { for (const v of e.inputBuffer.getChannelData(0)) peak = Math.max(peak, Math.abs(v)); if (++n === 5) res(peak > 0.01); };
+            setTimeout(() => res("no audio callbacks"), 4000);
+        });
+        await ctx.close();
+        mic.getTracks().forEach(t => t.stop());
+
+        const cam = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: true });
+        const video = document.createElement("video");
+        video.muted = true;
+        video.srcObject = cam;
+        await video.play();
+        await new Promise(res => setTimeout(res, 500));
+        r.frame = video.videoWidth + "x" + video.videoHeight;
+        const types = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/mp4"];
+        r.recorderType = types.find(t => MediaRecorder.isTypeSupported(t)) ?? "none";
+        const rec = new MediaRecorder(cam, { mimeType: r.recorderType });
+        const chunks = [];
+        rec.ondataavailable = e => chunks.push(e.data);
+        const stopped = new Promise(res => { rec.onstop = res; });
+        rec.start();
+        await new Promise(res => setTimeout(res, 1000));
+        rec.stop();
+        await stopped;
+        r.recorded = chunks.reduce((n, c) => n + c.size, 0);
+        cam.getTracks().forEach(t => t.stop());
+        const after = await navigator.mediaDevices.enumerateDevices();
+        r.cameras = after.filter(d => d.kind === "videoinput").length;
+        r.labelsAfter = after.every(d => d.label !== "");
+        return JSON.stringify(r);
+    })().catch(e => JSON.stringify({ error: e.name + ": " + e.message }))`);
+    const m = JSON.parse(media ?? "{}");
+    console.log(`      media: ${media}`);
+    report("microphone and camera open for the messenger", m.mic === 1 && /^[1-9]\d*x[1-9]/.test(m.frame ?? ""), `mic tracks ${m.mic}, camera ${m.frame}`);
+    report("voice messages hear the microphone", m.voiceSamples === true, String(m.voiceSamples));
+    report("video notes record", m.recorded > 0, `${m.recorderType}, ${m.recorded} bytes in 1 s`);
+    report("the settings can list microphones by name without opening one", m.labelsBefore === true, `permission ${m.permission}`);
 
     // Text size
     const zoomOf = () => main.evaluate(`Math.round(require("electron").BrowserWindow.getAllWindows()[0].webContents.getZoomFactor() * 100)`);
