@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import QRCode from "qrcode";
 import styles from "./TotpSetupPage.module.css";
+import AuthBrand from "../components/AuthBrand";
 import { startTotpSetup, confirmTotpSetup } from "../api/totp";
 import { spreadPastedCode } from "../lib/codeInput";
 
@@ -124,43 +125,45 @@ export default function TotpSetupPage() {
     };
 
     return (
-        <div className={styles.root}>
-            <div className={styles.orb1} />
-            <div className={styles.orb2} />
-            <div className={styles.grid} />
+        <div className={styles.root} data-auth="root">
+            <div className={styles.orb1} data-auth="bg" />
+            <div className={styles.orb2} data-auth="bg" />
+            <div className={styles.grid} data-auth="bg" />
 
-            <div className={styles.card}>
-                <div className={styles.header}>
-                    <div className={styles.logoBox}>
-                        <svg
-                            width="28"
-                            height="28"
-                            viewBox="0 0 48 48"
-                            fill="none"
-                        >
-                            <path
-                                d="M16 12H32a6 6 0 0 1 6 6v10a6 6 0 0 1-6 6H20l-6 5v-5a6 6 0 0 1-6-6V18a6 6 0 0 1 6-6z"
-                                stroke="url(#rg)"
-                                strokeWidth="2.2"
+            <div className={styles.card} data-auth="card">
+                <div className={styles.header} data-auth="header">
+                    <AuthBrand>
+                        <div className={styles.logoBox}>
+                            <svg
+                                width="28"
+                                height="28"
+                                viewBox="0 0 48 48"
                                 fill="none"
-                                strokeLinejoin="round"
-                            />
-                            <defs>
-                                <linearGradient
-                                    id="rg"
-                                    x1="6"
-                                    y1="4"
-                                    x2="42"
-                                    y2="44"
-                                    gradientUnits="userSpaceOnUse"
-                                >
-                                    <stop stopColor="rgb(var(--accent-light-rgb))" />
-                                    <stop offset="1" stopColor="rgb(var(--accent-cyan-rgb))" />
-                                </linearGradient>
-                            </defs>
-                        </svg>
-                    </div>
-                    <p className={styles.brand}>Arcanum</p>
+                            >
+                                <path
+                                    d="M16 12H32a6 6 0 0 1 6 6v10a6 6 0 0 1-6 6H20l-6 5v-5a6 6 0 0 1-6-6V18a6 6 0 0 1 6-6z"
+                                    stroke="url(#rg)"
+                                    strokeWidth="2.2"
+                                    fill="none"
+                                    strokeLinejoin="round"
+                                />
+                                <defs>
+                                    <linearGradient
+                                        id="rg"
+                                        x1="6"
+                                        y1="4"
+                                        x2="42"
+                                        y2="44"
+                                        gradientUnits="userSpaceOnUse"
+                                    >
+                                        <stop stopColor="rgb(var(--accent-light-rgb))" />
+                                        <stop offset="1" stopColor="rgb(var(--accent-cyan-rgb))" />
+                                    </linearGradient>
+                                </defs>
+                            </svg>
+                        </div>
+                        <p className={styles.brand}>Arcanum</p>
+                    </AuthBrand>
                     <span className={styles.label}>
                         Two-factor authentication
                     </span>

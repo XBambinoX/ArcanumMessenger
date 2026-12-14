@@ -1,0 +1,52 @@
+/*
+ * Desktop app only (html[data-desktop], set in lib/platform.ts): the
+ * sign-in, sign-up, recovery, 2FA and unlock screens drop the web's
+ * floating card and look like the start screen (DesktopShell) - one flat
+ * window, the same background and font. The pages mark their parts with
+ * data-auth="..."; the web look is untouched.
+ *
+ * Global on purpose: each page has its own CSS module with slightly
+ * different card styles, and this has to override all of them the same way.
+ */
+
+html[data-desktop] [data-auth="root"] {
+    background:
+        radial-gradient(ellipse 60% 45% at 50% 32%, rgba(var(--accent-rgb), 0.09), transparent 70%),
+        rgb(var(--bg-rgb));
+    font-family: var(--sans);
+}
+
+/* The orbs and the grid behind the card. */
+html[data-desktop] [data-auth="bg"] {
+    display: none;
+}
+
+html[data-desktop] [data-auth="card"] {
+    border: none;
+    background: none;
+    box-shadow: none;
+    /* Also matters for [data-auth="back"]: a backdrop-filter would make the
+       card the containing block of its position: fixed. */
+    backdrop-filter: none;
+}
+
+html[data-desktop] [data-auth="header"] {
+    margin-bottom: 24px;
+}
+
+/* Back to the start screen: a plain arrow in the window's corner rather
+   than a framed button on a card that isn't there any more. */
+html[data-desktop] [data-auth="back"] {
+    position: fixed;
+    top: 18px;
+    left: 18px;
+    z-index: 10;
+    border: none;
+    background: none;
+    color: rgba(var(--text-muted-rgb), 0.9);
+}
+
+html[data-desktop] [data-auth="back"]:hover {
+    color: rgb(var(--accent-light-rgb));
+    background: rgba(var(--tint-rgb), 0.05);
+}

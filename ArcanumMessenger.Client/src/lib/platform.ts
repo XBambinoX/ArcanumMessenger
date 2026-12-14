@@ -31,3 +31,6 @@ declare global {
 
 export const desktop: ArcanumDesktop | undefined = typeof window !== "undefined" ? window.arcanumDesktop : undefined;
 export const isDesktop = desktop !== undefined;
+
+// For the desktop-only look of the sign-in screens - see desktopAuth.css.
+if (isDesktop) document.documentElement.dataset.desktop = "";
