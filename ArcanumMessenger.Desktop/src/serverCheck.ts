@@ -41,12 +41,14 @@ export function normalizeServerInput(input: string): CheckResult {
     return { ok: true, origin: url.origin };
 }
 
-type Fetch = (url: string, init: { signal: AbortSignal }) => Promise<{ status: number; json(): Promise<unknown> }>;
+// The check goes without cookies: what a server is mustn't depend on
+// whether this app is signed in to it.
+type Fetch = (url: string, init: { credentials: "omit"; signal: AbortSignal }) => Promise<{ status: number; json(): Promise<unknown> }>;
 
 export async function checkServer(origin: string, fetch: Fetch, timeoutMs = 8000): Promise<CheckResult> {
     let res;
     try {
-        res = await fetch(origin + "/api/server", { signal: AbortSignal.timeout(timeoutMs) });
+        res = await fetch(origin + "/api/server", { credentials: "omit", signal: AbortSignal.timeout(timeoutMs) });
     } catch (err) {
         return { ok: false, error: classifyNetworkError(err) };
     }
@@ -62,7 +64,7 @@ export async function checkServer(origin: string, fetch: Fetch, timeoutMs = 8000
     // released server has /api/server.
     if (res.status === 404) {
         try {
-            const legacy = await fetch(origin + "/api/auth/me", { signal: AbortSignal.timeout(timeoutMs) });
+            const legacy = await fetch(origin + "/api/auth/me", { credentials: "omit", signal: AbortSignal.timeout(timeoutMs) });
             if (legacy.status === 401) return checkProtocol(origin, LEGACY_PROTOCOL);
         } catch (err) {
             return { ok: false, error: classifyNetworkError(err) };

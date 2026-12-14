@@ -53,6 +53,14 @@ test("a server from before /api/server passes on the legacy probe", async () => 
     assert.deepEqual(await checkServer(origin, f), { ok: true, origin });
 });
 
+test("the legacy probe passes while signed in too: it sends no cookies", async () => {
+    // A signed-in session gets 200 from /api/auth/me; only a request without
+    // cookies gets the 401 the probe looks for.
+    const signedIn = async (url: string, init: { credentials?: string }) =>
+        ({ status: new URL(url).pathname === "/api/server" ? 404 : init.credentials === "omit" ? 401 : 200, json: async () => null });
+    assert.deepEqual(await checkServer(origin, signedIn), { ok: true, origin });
+});
+
 test("other https servers are not Arcanum", async () => {
     assert.deepEqual(await checkServer(origin, fakeFetch({ "/api/server": { status: 200, body: { name: "x" } } })),
         { ok: false, error: "not-arcanum" });
