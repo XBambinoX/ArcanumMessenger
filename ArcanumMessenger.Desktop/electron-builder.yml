@@ -19,6 +19,19 @@ extraResources:
   # The tray icon, plain and with an unread badge (build/make-icons.sh).
   - from: build/tray
     to: tray
+# Built into the Electron binary itself, so no flag or environment variable
+# can turn these back on: the app can't be run as a plain Node
+# (ELECTRON_RUN_AS_NODE), have code slipped in through NODE_OPTIONS, open
+# a debugger with --inspect, or load its code from anywhere but app.asar.
+# Cookies (the session) are stored encrypted with the system keyring -
+# KWallet on KDE, the Secret Service on GNOME.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
+  enableCookieEncryption: true
+  grantFileProtocolExtraPrivileges: false
 linux:
   target: [AppImage, deb, rpm]
   category: Network;InstantMessaging

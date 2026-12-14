@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, session, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, ipcMain, Menu, session, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import os from "node:os";
 import path from "node:path";
 import { dataHome, integrateAppImage } from "./appImage.js";
@@ -20,7 +20,17 @@ const serverOverride = process.argv.find(a => a.startsWith("--server="))?.slice(
     ?? process.env.ARCANUM_SERVER;
 const overrideOrigin = parseServerOrigin(serverOverride);
 
-if (serverOverride && !overrideOrigin) {
+// A release build never opens a debugging port: whatever connects to it
+// gets the page, keys and messages included. (--inspect and the like are
+// switched off in the binary itself, by the fuses in electron-builder.yml.)
+const debugSwitch = app.isPackaged
+    ? ["remote-debugging-port", "remote-debugging-pipe"].find(s => app.commandLine.hasSwitch(s))
+    : undefined;
+
+if (debugSwitch) {
+    console.error(`--${debugSwitch} is for development builds only`);
+    app.exit(1);
+} else if (serverOverride && !overrideOrigin) {
     console.error(`Not an https:// address: ${serverOverride}`);
     app.exit(1);
 } else if (!app.requestSingleInstanceLock()) {
@@ -30,6 +40,11 @@ if (serverOverride && !overrideOrigin) {
 }
 
 function start() {
+    // No menu bar in a release build, and with it go its shortcuts: Ctrl+R
+    // would reload the messenger and drop its unlocked keys, Ctrl+Shift+I
+    // would open DevTools. Development builds keep Electron's default menu.
+    if (app.isPackaged) Menu.setApplicationMenu(null);
+
     const clientRoot = app.isPackaged
         ? path.join(process.resourcesPath, "client")
         : path.join(app.getAppPath(), "client");
@@ -259,6 +274,8 @@ function createWindow(getServerOrigin: () => string | null): BrowserWindow {
             nodeIntegration: false,
             webviewTag: false,
             preload: path.join(import.meta.dirname, "preload.cjs"),
+            // Not even from code, in a release build.
+            devTools: !app.isPackaged,
             // Hidden in the tray, the page must keep its timers running at
             // full speed - throttled, SignalR's keep-alive lapses and the
             // connection drops.
