@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -62,6 +63,15 @@ export function integrateAppImage(appImagePath: string, iconPath: string, dataHo
     writeFileSync(tmp, wanted, { mode: 0o644 });
     renameSync(tmp, entryFile);
     return existing === null ? "added" : "updated";
+}
+
+// KWin and the Plasma panel remember icon lookups for as long as they run,
+// misses included: a window opened after the icon was installed would get
+// the grey "unknown" icon until the next login. This is KDE's own "icons
+// changed" broadcast; on other desktops nobody listens and nothing happens.
+export function announceNewIcon() {
+    execFile("dbus-send", ["--session", "--type=signal", "/KIconLoader", "org.kde.KIconLoader.iconChanged", "int32:0"],
+        () => { /* no D-Bus, no KDE: nothing to tell */ });
 }
 
 // $XDG_DATA_HOME, or ~/.local/share when it's unset or not absolute.

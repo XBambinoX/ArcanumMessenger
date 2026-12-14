@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain, Menu, session, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import os from "node:os";
 import path from "node:path";
-import { dataHome, integrateAppImage } from "./appImage.js";
+import { announceNewIcon, dataHome, integrateAppImage } from "./appImage.js";
 import { loadConfig, saveConfig, type DesktopConfig } from "./config.js";
 import { installInterception, isSetupUrl, registerSetupScheme, SETUP_URL } from "./interception.js";
 import { parseServerOrigin } from "./routing.js";
@@ -182,7 +182,8 @@ function start() {
         // Set by the AppImage runtime to the .AppImage file's own path.
         if (process.env.APPIMAGE) {
             try {
-                integrateAppImage(process.env.APPIMAGE, windowIcon(), dataHome(process.env, os.homedir()));
+                const result = integrateAppImage(process.env.APPIMAGE, windowIcon(), dataHome(process.env, os.homedir()));
+                if (result === "added" || result === "updated") announceNewIcon();
             } catch (err) {
                 console.error("Could not add Arcanum to the application menu:", err);
             }
