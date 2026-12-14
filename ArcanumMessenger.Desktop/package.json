@@ -17,7 +17,7 @@
     "typecheck": "tsc -p . --noEmit",
     "test": "node --test dist/**/*.test.js",
     "dist:dir": "npm run build:client && npm run build && electron-builder --linux --dir",
-    "dist": "npm run build:client && npm run build && electron-builder --linux",
+    "dist": "npm run build:client && npm run build && electron-builder --linux --publish never",
     "spike": "npm run build && electron spike/run.mjs",
     "icons": "sh build/make-icons.sh",
     "test:packages": "sh scripts/test-packages.sh",

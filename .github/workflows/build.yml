@@ -1,5 +1,6 @@
 # master: the images as :latest. A v1.2.3 tag: the images as :1.2.3 and :1.2, the installer for every
-# platform, and only once both are done the GitHub release - so no release points at images that aren't there yet.
+# platform, the desktop app's Linux packages, and only once all of them are done the GitHub release - so no
+# release points at images that aren't there yet. Run by hand, it builds the desktop packages to try out.
 name: Build and release
 
 on:
@@ -11,6 +12,8 @@ on:
 jobs:
   images:
     name: ${{ matrix.image }} image
+    # Run by hand from another branch, there'd be no tag to push the images under
+    if: github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -98,16 +101,70 @@ jobs:
           path: dist/${{ matrix.asset }}
           if-no-files-found: error
 
+  desktop:
+    name: Desktop app (Linux)
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ArcanumMessenger.Desktop
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            ArcanumMessenger.Client/package-lock.json
+            ArcanumMessenger.Desktop/package-lock.json
+
+      # electron-builder makes the .rpm with rpmbuild
+      - name: Install rpm
+        run: sudo apt-get install -y --no-install-recommends rpm
+
+      - name: Install dependencies
+        run: |
+          npm ci --prefix ../ArcanumMessenger.Client
+          npm ci
+
+      # The tag is the version: arcanum-messenger-1.2.3-x86_64.AppImage. Run by hand, it stays 0.0.0
+      - name: Set the version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: npm version --no-git-tag-version "${GITHUB_REF_NAME#v}"
+
+      - name: Check
+        run: npm run lint && npm run typecheck && npm run build && npm test
+
+      - name: Build the packages
+        run: npm run dist
+
+      # Installs the .deb and .rpm into clean Ubuntu and Fedora containers and starts the app in each
+      - name: Test the packages
+        run: npm run test:packages
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: arcanum-desktop-linux
+          path: |
+            ArcanumMessenger.Desktop/release/*.AppImage
+            ArcanumMessenger.Desktop/release/*.deb
+            ArcanumMessenger.Desktop/release/*.rpm
+          if-no-files-found: error
+
   release:
     name: GitHub release
-    needs: [images, installer]
+    needs: [images, installer, desktop]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
 
     steps:
-      # Only the installers - build-push-action uploads its build records as artifacts too
+      # Only the installers and the desktop packages - build-push-action uploads its build records as artifacts too
       - uses: actions/download-artifact@v8
         with:
           pattern: arcanum-*

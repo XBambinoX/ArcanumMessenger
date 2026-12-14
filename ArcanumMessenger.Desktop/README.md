@@ -78,6 +78,12 @@ npm run test:packages     # installs the .deb/.rpm in clean Ubuntu/Fedora contai
 npm run icons             # after changing build/icon.svg (needs rsvg-convert)
 ```
 
+Releases don't come from here: a `v1.2.3` tag makes GitHub Actions
+(`.github/workflows/build.yml`) build the three packages as version 1.2.3,
+run the checks and `test:packages`, and attach them to the GitHub release
+with the server's installer. Running that workflow by hand builds the
+packages as an artifact of the run, without releasing anything.
+
 The .deb and .rpm put the app in the application menu. The AppImage adds
 itself there on every start (`src/appImage.ts`), which also keeps the entry
 pointing at it after it's moved or replaced by a newer one. To take it out

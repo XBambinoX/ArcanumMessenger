@@ -32,6 +32,9 @@ electronFuses:
   onlyLoadAppFromAsar: true
   enableCookieEncryption: true
   grantFileProtocolExtraPrivileges: false
+# The release workflow (.github/workflows/build.yml) puts the packages on
+# GitHub; electron-builder itself never uploads anything, not even on a tag.
+publish: null
 linux:
   target: [AppImage, deb, rpm]
   category: Network;InstantMessaging
@@ -41,7 +44,12 @@ linux:
   maintainer: Arcanum Messenger
   # No spaces in download names: arcanum-messenger-1.2.3-x86_64.AppImage
   artifactName: arcanum-messenger-${version}-${arch}.${ext}
+# What apt and dnf call it - the same name as the command and the menu
+# entry, rather than package.json's "arcanum-messenger-desktop".
+rpm:
+  packageName: arcanum-messenger
 deb:
+  packageName: arcanum-messenger
   # electron-builder's own list, plus ALSA: Electron links against it and a
   # minimal Ubuntu doesn't have it (scripts/test-packages.sh caught this).
   # libasound2t64 is its name from Ubuntu 24.04 on, libasound2 before.

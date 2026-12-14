@@ -2,9 +2,7 @@
 
 **Your messages. Your key.**
 
-ArcanumMessenger is an open-source, end-to-end encrypted messenger built around one idea: the person storing your messages should never be able to read them. Every chat key is generated and wrapped on the client with ECDH – text, voice notes, photos, video, all of it is ciphertext the moment it leaves your device. There's no server-side switch that turns encryption off, no metadata trade-off for convenience, and no way to read a conversation without the keys the people in it hold.
-
-That's not a promise you have to take on faith, either – the source is right here for anyone to check, so the encryption is something you can verify instead of just trust.
+ArcanumMessenger is an open-source, end-to-end encrypted messenger built around one idea: whoever stores your messages should never be able to read them. Chat keys are generated and wrapped on the client with ECDH, so text, voice notes, photos and video are all ciphertext before they leave your device. There's no switch that turns encryption off – and since the source is public, that's something you can check instead of taking on faith.
 
 ---
 
@@ -26,14 +24,15 @@ You may use, modify, and distribute the code **for non-commercial purposes only*
 
 ## Features
 
-- **Encryption that covers everything, not just text:** chat keys are generated and wrapped on the client via ECDH – messages, photos, voice notes, video, all of it is ciphertext before it ever leaves your device. A lot of "secure" messengers stop at the text bubble; here the server never holds a readable copy of anything, media included.
-- **Privacy starts at sign-up, not just in the chat:** registration only ever asks for a username, an email to send a one-time verification code to, and a password – no phone number, ever. The email itself isn't kept afterward either: what's actually stored is a one-way hash used to catch duplicate accounts, not the address, so nobody – including whoever's running the server – can recover it from the database later.
-- **Open source, so the encryption is verifiable, not just claimed:** every line involved in generating, wrapping, and storing keys is public. And if you'd rather not rely on someone else's instance at all, the code is the same whether you're using ours or running your own.
-- **No central account recovery:** lose your device and you don't lose your account or end up in a support queue proving who you are. A BIP39 recovery phrase generated on your own client is the only way back in, and it's never stored anywhere the server could hand over.
-- **Deletion that actually deletes:** background jobs hard-delete expired messages, chats, orphaned media, and dead sessions from both the database and object storage on a schedule – gone means gone, not just hidden behind a flag in a backup somewhere.
-- **Full visibility into your own account:** see every device signed in and revoke any of them instantly, no ticket required.
-- **Your history goes with you:** export any chat to a ZIP straight from the browser – a `messages.html` that looks like the chat itself, a `result.json` for scripts, and the photos, videos, voice notes and files, optionally password-protected. It's all decrypted on your own device, so the server never sees a readable copy on the way out either.
-- **Everything you'd expect from a daily-driver messenger:** direct chats, groups, a private Saved Messages space, photos/voice/video/GIFs/stickers, replies, forwarding, reactions, editing, quick-reply (arrow keys on desktop, swipe on mobile), contacts with blocking, TOTP two-factor auth, and light/dark themes with multiple languages.
+- **Everything is encrypted, media included:** messages, photos, voice notes and video are ciphertext before they leave your device – the server never holds a readable copy of anything.
+- **No phone number:** sign-up asks for a username, a password and an email for a one-time code. The email isn't kept either – only a one-way hash to catch duplicate accounts, so nobody can recover the address from the database.
+- **Verifiable, not just claimed:** every line that generates, wraps and stores keys is public, and it's the same code whether you use our instance or run your own.
+- **No central account recovery:** a BIP39 recovery phrase generated on your own client is the only way back in, and the server never stores it.
+- **Deletion that actually deletes:** background jobs hard-delete expired messages, chats, orphaned media and dead sessions from the database and object storage.
+- **Full visibility into your account:** see every signed-in device and revoke any of them instantly.
+- **Your history goes with you:** export any chat to a ZIP – a `messages.html` that looks like the chat, a `result.json` for scripts, and the media, optionally password-protected. It's decrypted on your device, never on the server.
+- **A desktop app that brings its own code:** on Linux the client ships inside the app instead of coming from the server, so even a tampered server can't hand you different JavaScript to handle your keys. It waits in the system tray with notifications and an unread badge.
+- **Everything you'd expect day to day:** direct chats, groups, Saved Messages, photos/voice/video/GIFs/stickers, replies, forwarding, reactions, editing, quick-reply, contacts with blocking, TOTP two-factor auth, light/dark themes and multiple languages.
 
 ## Screenshots
 
@@ -58,26 +57,41 @@ You may use, modify, and distribute the code **for non-commercial purposes only*
 - Web Crypto API (`crypto.subtle`) for all client-side encryption and key handling
 - `@microsoft/signalr` for the real-time connection
 
+**Desktop**
+- Electron, with the same React client bundled inside the app; only the API and the SignalR connection go to the server
+
 **Infrastructure**
 - Docker Compose for local development
 - nginx reverse proxy with TLS in front of a static production build
-- GitHub Actions builds the production images for amd64 and arm64 into GHCR, and a single-file installer (.NET + Spectre.Console) for Linux, macOS and Windows
+- GitHub Actions builds the production images for amd64 and arm64 into GHCR, a single-file installer (.NET + Spectre.Console) for Linux, macOS and Windows, and the desktop app as an AppImage, a .deb and an .rpm
+
+---
+
+## Desktop App (Linux)
+
+Get it from the [latest release](https://github.com/XBambinoX/ArcanumMessenger/releases/latest):
+
+- **AppImage**, any distribution: `chmod +x arcanum-messenger-*-x86_64.AppImage` and run it – it adds itself to the application menu. It needs FUSE 2: `fuse2` on Arch, `libfuse2t64` on Ubuntu 24.04+ (`libfuse2` before), `fuse-libs` on Fedora.
+- **Debian, Ubuntu:** `sudo apt install ./arcanum-messenger-*-amd64.deb`
+- **Fedora:** `sudo dnf install ./arcanum-messenger-*-x86_64.rpm`
+
+It doesn't update itself: install the newer file the same way. `sha256sum -c SHA256SUMS --ignore-missing` checks a download against the release's checksums.
+
+On first start it asks for your server's address, the one you'd open in a browser. If the server uses the installer's certificate, trust its CA first – see [Trusting the certificate](#trusting-the-certificate).
 
 ---
 
 ## Want To Run Your Own?
 
-You don't need a data center or a public domain to self-host ArcanumMessenger. A spare laptop or a Raspberry Pi sitting at home is enough – set the stack up there and invite the people you actually talk to.
-
-The one thing you're missing without a domain is a way to reach that machine from outside your home network. [Tailscale](https://tailscale.com/) solves this well: it's a free VPN that puts your server and your devices on one private network, wherever they physically are. No port forwarding, no domain, no public IP – install it on the server and on your phone or laptop, and the server is reachable from anywhere as if it were on your home Wi-Fi. It's how we run our own instance, in fact.
+You don't need a data center or a domain: a spare laptop or a Raspberry Pi at home is enough. To reach it from outside your home network, [Tailscale](https://tailscale.com/) puts your server and your devices on one free private network – no port forwarding, no domain, no public IP. That's how we run our own instance.
 
 ---
 
 # Installation Instructions
 
-Everything below is for anyone who wants to run their own instance. If you're just here to see what the project is about, this is a good place to stop.
+Everything below is for running your own instance.
 
-This is the production setup – the client is a static bundle served by nginx, which terminates TLS and proxies the API and SignalR hubs, and every internal service (database, cache, object storage, API) stays off the host network entirely. The images are built ahead of time for both amd64 and arm64, so the server only downloads them: nothing gets compiled on it, and it doesn't need the source code. There's also a separate dev-only compose file for working on the code itself, but that's not what you'd run to actually use the messenger day to day.
+It's the production setup: nginx serves the client as a static bundle, terminates TLS and proxies the API and SignalR, while the database, cache, object storage and API stay off the host network. The images are prebuilt for amd64 and arm64, so the server only downloads them – no compiling, no source code needed.
 
 ### Prerequisites
 
@@ -107,15 +121,13 @@ This is the production setup – the client is a static bundle served by nginx, 
 
    **Windows** – start Docker Desktop, then download [`arcanum-windows-x64.exe`](https://github.com/XBambinoX/ArcanumMessenger/releases/latest/download/arcanum-windows-x64.exe) and double-click it. It isn't signed either, so the first time SmartScreen says "Windows protected your PC" – click "More info", then "Run anyway".
 
-2. **Answer its questions.** It checks Docker, writes `~/.arcanum/.env` with freshly generated secrets – asking you only for the SMTP mailbox to send from – and creates a TLS certificate for the addresses it finds on the machine (LAN IP, Tailscale IP and name, hostname), or takes certificate files you already have. Then it downloads and starts the stack and waits until everything is healthy; the database is set up automatically on first start. On Linux and macOS it offers at the end to copy itself into `/usr/local/bin`, so from then on it's just `arcanum`.
+2. **Answer its questions.** It checks Docker, generates the secrets into `~/.arcanum/.env` (asking only for the SMTP mailbox), creates a TLS certificate for the machine's addresses (LAN IP, Tailscale IP and name, hostname) or takes yours, then starts the stack and waits until it's healthy. On Linux and macOS it offers to copy itself into `/usr/local/bin`, so from then on it's just `arcanum`.
 
 3. **Open one of the addresses it prints** in your browser.
 
-This, combined with Tailscale, is enough to run a real private server without ever needing a domain.
+Everything it creates lives in `~/.arcanum` (`%USERPROFILE%\.arcanum` on Windows): the `.env`, the `docker-compose.yml` it runs, the certificate in `certs/` and the CA that signed it in `ca/`. Plain `docker compose ...` works there too.
 
-Everything the installer creates lives in `~/.arcanum` (`%USERPROFILE%\.arcanum` on Windows): the `.env`, the `docker-compose.yml` it runs, the certificate in `certs/`, and in `ca/` the certificate authority that signed it. Plain `docker compose ...` works in that folder too.
-
-Run without a command, the installer shows a menu with everything below – that's what double-clicking it on Windows does. Or give the command directly: `arcanum update` once it's in `/usr/local/bin`, otherwise `./arcanum update`, or `.\arcanum-windows-x64.exe update` in PowerShell.
+Run without a command, the installer shows a menu – that's what double-clicking it on Windows does. Or give the command directly: `arcanum update`, `./arcanum update`, or `.\arcanum-windows-x64.exe update` in PowerShell.
 
 | Command | What it does |
 |---|---|
@@ -125,28 +137,34 @@ Run without a command, the installer shows a menu with everything below – that
 | `arcanum logs [service]` | follows the logs – of everything, or of `api`, `client`, `db`, `redis` or `minio` |
 | `arcanum uninstall` | removes the containers – or everything, data included |
 
-**Updating** means getting the newer installer and running its update – each installer pulls the images of its own version, so the compose file and the images always match. Download it the same way as the first time, over the old file, or on Linux and macOS into `/usr/local/bin` if it's there (with your system's file name):
+**Updating:** download the newer installer over the old one (with your system's file name) and run its update – each installer pulls the images of its own version:
 ```
 sudo curl -fLo /usr/local/bin/arcanum https://github.com/XBambinoX/ArcanumMessenger/releases/latest/download/arcanum-linux-x64
 arcanum update
 ```
-It's always safe to re-run: it never changes a value that's already in `.env`, and keeps the certificate.
+It's always safe to re-run: it never changes a value already in `.env`, and keeps the certificate.
 
 ### Trusting the certificate
 
-**With Tailscale there's nothing to trust (Linux for now).** If HTTPS certificates are on in your tailnet (admin console → DNS → HTTPS Certificates), the installer offers to put [`tailscale serve`](https://tailscale.com/kb/1312/serve) in front of Arcanum. Tailscale then gets a Let's Encrypt certificate for the machine's name and renews it on its own, so every device in your tailnet opens `https://<machine>.<tailnet>.ts.net/` without a warning – phones included, with nothing installed on them. The catch: that name gets listed in the public Certificate Transparency logs (the server itself stays reachable only from your tailnet). If you said no, delete `TAILSCALE_HTTPS` from `~/.arcanum/.env` and run `arcanum update` to be asked again; `sudo tailscale serve --https=443 off` turns it off. Everything below is for the other addresses – the LAN IP and the hostname.
+**With Tailscale there's nothing to trust (Linux for now).** If HTTPS certificates are on in your tailnet (admin console → DNS → HTTPS Certificates), the installer offers to put [`tailscale serve`](https://tailscale.com/kb/1312/serve) in front of Arcanum. It gets and renews a Let's Encrypt certificate for `https://<machine>.<tailnet>.ts.net/`, so every device in your tailnet opens it without a warning, phones included. The catch: that name shows up in the public Certificate Transparency logs. To be asked again, delete `TAILSCALE_HTTPS` from `~/.arcanum/.env` and run `arcanum update`; `sudo tailscale serve --https=443 off` turns it off.
 
-The installer makes a small certificate authority (CA) of its own and signs the server's certificate with it, then offers to trust that CA on the computer it runs on – the system's list, plus Firefox (and Chrome on Linux), which keep their own; for those it needs `certutil` (`nss` on Arch, `libnss3-tools` on Debian/Ubuntu).
+For the LAN IP and the hostname, the installer makes its own certificate authority (CA), signs the server's certificate with it and offers to trust it on this computer – the system's list, plus Firefox (and Chrome on Linux), for which it needs `certutil` (`nss` on Arch, `libnss3-tools` on Debian/Ubuntu).
 
-Every other device warns about the certificate until it trusts the CA too. That's a one-time step per device: certificates renewed later are signed by the same CA. Copy `~/.arcanum/ca/arcanum-ca.crt` to the device – the `.crt`, never the `.key` next to it – and:
+Every other device has to trust the CA once – renewed certificates are signed by the same CA. Copy `~/.arcanum/ca/arcanum-ca.crt` to it (never the `.key` next to it) and:
 
 - **Android:** search Settings for "CA certificate" → Install anyway → pick the file.
 - **iPhone, iPad:** open the file (AirDrop or mail it to yourself) → Settings → Profile Downloaded → Install. Then Settings → General → About → Certificate Trust Settings → turn it on.
 - **Windows:** double-click it → Install Certificate → Current User → Place all certificates in the following store → Trusted Root Certification Authorities.
 - **macOS:** double-click it, then in Keychain Access open it → Trust → When using this certificate: Always Trust.
 - **Firefox, anywhere:** Settings → Privacy & Security → Certificates → View Certificates → Authorities → Import.
+- **Linux – the desktop app, Chrome, Chromium:** they use your own NSS database (on Arch and Fedora the system's list works too). With `certutil` (`nss` on Arch, `libnss3-tools` on Debian/Ubuntu, `nss-tools` on Fedora):
+  ```
+  mkdir -p ~/.pki/nssdb
+  certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Arcanum CA" -i arcanum-ca.crt
+  ```
+  Then quit the app from its tray menu and start it again.
 
-Or skip it and click through the browser's warning ("Advanced" → "Proceed"). The connection is encrypted either way; trusting the CA is what lets the browser tell it's really your server.
+Or just click through the browser's warning: the connection is encrypted either way, trusting the CA is what proves it's really your server.
 
 <details>
 <summary>Running it without the installer, or from source</summary>
@@ -155,9 +173,9 @@ The installer only automates this. Get the repository (`git clone https://github
 
 1. Copy `.env.example` to `.env` and fill it in. `ENCRYPTION_KEK`, `EMAIL_HASH_PEPPER`, `PUBLIC_ID_HASH_PEPPER` and `JWT_SECRET` each take `openssl rand -base64 32`; the passwords can be any random string. Point `HTTPS_CERT_DIR` at your certificate's folder, or remove it to use `./certs`.
 2. Put the certificate and its key into that folder as `arcanum-lan.crt` and `arcanum-lan.key` – nginx has no plain-HTTP fallback.
-3. Start it with the published images: `docker compose -f docker-compose.prod.yml up -d` – or build the images yourself: `docker compose -f docker-compose.prod.yml -f docker-compose.build.yml up --build -d`. Migrations run when the API starts.
+3. Start it with the published images: `docker compose -f docker-compose.prod.yml up -d` – or build them yourself: `docker compose -f docker-compose.prod.yml -f docker-compose.build.yml up --build -d`. Migrations run when the API starts.
 
-The installer can run images you built yourself, too – give them a tag and pass it along:
+The installer can run images you built yourself, too:
 ```
 ARCANUM_TAG=local docker compose -f docker-compose.prod.yml -f docker-compose.build.yml build
 ARCANUM_TAG=local ./arcanum install
@@ -170,15 +188,13 @@ The installer itself runs from source with the .NET 10 SDK: `dotnet run --projec
 
 ### Backups
 
-An install is these four things:
-
-- **`~/.arcanum/.env` – the one that matters most.** `ENCRYPTION_KEK` and the two peppers in it can't be recreated: lose them and existing accounts can't sign in again, and whatever the server encrypted with them stays unreadable. Keep a copy off the machine, in a password manager for example.
-- **`~/.arcanum/ca/`** – the certificate authority. Without it the installer makes a new one, and every device has to trust that one all over again.
+- **`~/.arcanum/.env` – the one that matters most.** `ENCRYPTION_KEK` and the two peppers in it can't be recreated: without them existing accounts can't sign in, and whatever the server encrypted with them stays unreadable. Keep a copy off the machine, in a password manager for example.
+- **`~/.arcanum/ca/`** – without it every device has to trust a new CA.
 - **The database:**
   ```
   docker exec arcanum-db-prod pg_dump -U arcanum_user -d arcanum --clean --if-exists > arcanum-db-$(date +%F).sql
   ```
-- **Media** (stored end-to-end encrypted):
+- **Media** (already end-to-end encrypted):
   ```
   docker run --rm -v arcanum-prod_minio_data_prod:/data:ro -v "$PWD":/backup alpine \
     tar czf /backup/arcanum-media-$(date +%F).tar.gz -C /data .
@@ -186,7 +202,7 @@ An install is these four things:
 
 The certificate in `certs/` can simply be created again.
 
-To restore on a fresh machine, put `.env` and `ca/` into `~/.arcanum` **first** – the installer won't pair a new `.env` with old data – and run `arcanum install`. Then, from the folder with the backups, load the database and the media while the API is stopped:
+To restore on a fresh machine, put `.env` and `ca/` into `~/.arcanum` **first** – the installer won't pair a new `.env` with old data – and run `arcanum install`. Then, from the folder with the backups, load them while the API is stopped:
 ```
 docker stop arcanum-api-prod arcanum-minio-prod
 docker exec -i arcanum-db-prod psql -U arcanum_user -d arcanum < arcanum-db-2026-10-06.sql
@@ -199,4 +215,4 @@ arcanum start
 
 ### Upload Size Limits
 
-nginx caps request bodies under `/api/` at 16 MB (`client_max_body_size` in `ArcanumMessenger.Client/nginx/nginx.conf`). That holds as long as no single request is bigger: files from 1 MB up are sent in encrypted 10 MB chunks (the API takes up to 15 MB per chunk), and avatars are capped at 10 MB. If you raise `CHUNK_THRESHOLD` (`ArcanumMessenger.Client/src/api/chunkedUpload.ts`) or `CHUNK_SIZE` (`ArcanumMessenger.Client/src/crypto/chunkedMedia.ts`) past 16 MB, raise the nginx limit with them – otherwise uploads fail with 413 in production while still working in dev, where the Vite proxy has no limit.
+nginx caps request bodies under `/api/` at 16 MB (`client_max_body_size` in `ArcanumMessenger.Client/nginx/nginx.conf`). Nothing comes near it: files from 1 MB up go in encrypted 10 MB chunks, and avatars are capped at 10 MB. If you raise `CHUNK_THRESHOLD` (`ArcanumMessenger.Client/src/api/chunkedUpload.ts`) or `CHUNK_SIZE` (`ArcanumMessenger.Client/src/crypto/chunkedMedia.ts`) past 16 MB, raise the nginx limit too – otherwise uploads fail with 413 in production, while dev, behind the Vite proxy, has no limit.
