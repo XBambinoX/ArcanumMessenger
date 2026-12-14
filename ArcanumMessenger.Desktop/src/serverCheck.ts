@@ -5,7 +5,18 @@ export type ServerError =
     | "insecure"      // http:// - the app needs https
     | "certificate"   // https, but this machine doesn't trust the certificate
     | "unreachable"   // DNS, refused, timeout, offline
-    | "not-arcanum";  // something answered, but not Arcanum
+    | "not-arcanum"   // something answered, but not Arcanum
+    | "app-outdated"  // the server speaks a newer protocol than this app
+    | "server-outdated"; // ...or an older one
+
+// The API protocol versions the bundled client understands - see
+// ArcanumMessenger.Api/Controllers/ServerController.cs. When the server
+// bumps its Protocol, the client is changed to match and this range moves
+// (or widens, if the client keeps working with the old one too).
+export const SUPPORTED_PROTOCOLS = { min: 1, max: 1 };
+
+// Servers from before /api/server existed: what they speak is protocol 1.
+const LEGACY_PROTOCOL = 1;
 
 export type CheckResult = { ok: true; origin: string } | { ok: false; error: ServerError };
 
@@ -41,8 +52,9 @@ export async function checkServer(origin: string, fetch: Fetch, timeoutMs = 8000
     }
 
     if (res.status === 200) {
-        const body = await res.json().catch(() => null) as { name?: unknown } | null;
-        return body?.name === "arcanum" ? { ok: true, origin } : { ok: false, error: "not-arcanum" };
+        const body = await res.json().catch(() => null) as { name?: unknown; protocol?: unknown } | null;
+        if (body?.name !== "arcanum" || !Number.isInteger(body.protocol)) return { ok: false, error: "not-arcanum" };
+        return checkProtocol(origin, body.protocol as number);
     }
 
     // Servers from before /api/server existed. /api/auth/me answering 401
@@ -51,12 +63,18 @@ export async function checkServer(origin: string, fetch: Fetch, timeoutMs = 8000
     if (res.status === 404) {
         try {
             const legacy = await fetch(origin + "/api/auth/me", { signal: AbortSignal.timeout(timeoutMs) });
-            if (legacy.status === 401) return { ok: true, origin };
+            if (legacy.status === 401) return checkProtocol(origin, LEGACY_PROTOCOL);
         } catch (err) {
             return { ok: false, error: classifyNetworkError(err) };
         }
     }
     return { ok: false, error: "not-arcanum" };
+}
+
+function checkProtocol(origin: string, protocol: number): CheckResult {
+    if (protocol > SUPPORTED_PROTOCOLS.max) return { ok: false, error: "app-outdated" };
+    if (protocol < SUPPORTED_PROTOCOLS.min) return { ok: false, error: "server-outdated" };
+    return { ok: true, origin };
 }
 
 // Electron's net.fetch rejects with Chromium's net error name in the

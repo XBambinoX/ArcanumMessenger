@@ -19,7 +19,8 @@
     "dist:dir": "npm run build:client && npm run build && electron-builder --linux --dir",
     "dist": "npm run build:client && npm run build && electron-builder --linux",
     "spike": "npm run build && electron spike/run.mjs",
-    "icons": "sh build/make-icons.sh"
+    "icons": "sh build/make-icons.sh",
+    "test:packages": "sh scripts/test-packages.sh"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

@@ -3,7 +3,7 @@ import DesktopShell from "../components/DesktopShell";
 import styles from "../components/DesktopShell.module.css";
 import { getLanguage, useLanguage } from "../lib/language";
 import { getTheme } from "../lib/theme";
-import { desktop, type ServerError } from "../lib/platform";
+import { desktop, DESKTOP_RELEASES_URL, type ServerError } from "../lib/platform";
 import { DESKTOP_TRANSLATIONS } from "../lib/desktopTranslations";
 
 // The desktop app's server screen (app://setup, see setup.html): first run,
@@ -56,6 +56,12 @@ export default function DesktopSetupPage() {
                     aria-describedby={error ? "server-error" : undefined}
                 />
                 {error && <p id="server-error" className={styles.error} role="alert">{tr.errors[error]}</p>}
+                {/* Opens in the system browser - the window never leaves Arcanum. */}
+                {error === "app-outdated" && (
+                    <a className={styles.errorAction} href={DESKTOP_RELEASES_URL} target="_blank" rel="noreferrer">
+                        {tr.download}
+                    </a>
+                )}
                 <button className={styles.primary} type="submit" disabled={busy || !address.trim()}>
                     {busy ? tr.connecting : tr.connect}
                 </button>

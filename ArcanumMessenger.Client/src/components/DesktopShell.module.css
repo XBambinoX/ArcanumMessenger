@@ -157,6 +157,8 @@
     color: rgba(var(--text-muted-rgb), 0.9);
     font: inherit;
     font-size: 0.78rem;
+    text-align: center;
+    text-decoration: none;
     cursor: pointer;
 }
 
@@ -203,4 +205,18 @@
 /* A <form> that lays its fields out as if they sat straight in .body. */
 .form {
     display: contents;
+}
+
+/* The one thing to do about an error, right under it (e.g. download). */
+.errorAction {
+    align-self: center;
+    margin-top: -2px;
+    color: rgb(var(--accent-light-rgb));
+    font-size: 0.8rem;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.errorAction:hover {
+    text-decoration: underline;
 }

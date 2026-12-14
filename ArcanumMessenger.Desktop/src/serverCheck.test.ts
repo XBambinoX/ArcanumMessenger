@@ -39,6 +39,15 @@ test("an Arcanum server passes", async () => {
     assert.deepEqual(await checkServer(origin, f), { ok: true, origin });
 });
 
+test("protocol versions outside what the app understands are refused", async () => {
+    const newer = fakeFetch({ "/api/server": { status: 200, body: { name: "arcanum", protocol: 2 } } });
+    assert.deepEqual(await checkServer(origin, newer), { ok: false, error: "app-outdated" });
+    const older = fakeFetch({ "/api/server": { status: 200, body: { name: "arcanum", protocol: 0 } } });
+    assert.deepEqual(await checkServer(origin, older), { ok: false, error: "server-outdated" });
+    const missing = fakeFetch({ "/api/server": { status: 200, body: { name: "arcanum" } } });
+    assert.deepEqual(await checkServer(origin, missing), { ok: false, error: "not-arcanum" });
+});
+
 test("a server from before /api/server passes on the legacy probe", async () => {
     const f = fakeFetch({ "/api/server": { status: 404 }, "/api/auth/me": { status: 401 } });
     assert.deepEqual(await checkServer(origin, f), { ok: true, origin });

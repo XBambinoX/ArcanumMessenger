@@ -1,5 +1,7 @@
 import { app, BrowserWindow, ipcMain, session, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import os from "node:os";
 import path from "node:path";
+import { dataHome, integrateAppImage } from "./appImage.js";
 import { loadConfig, saveConfig, type DesktopConfig } from "./config.js";
 import { installInterception, isSetupUrl, registerSetupScheme, SETUP_URL } from "./interception.js";
 import { parseServerOrigin } from "./routing.js";
@@ -103,6 +105,15 @@ function start() {
     app.on("window-all-closed", () => app.quit());
 
     app.whenReady().then(async () => {
+        // Set by the AppImage runtime to the .AppImage file's own path.
+        if (process.env.APPIMAGE) {
+            try {
+                integrateAppImage(process.env.APPIMAGE, windowIcon(), dataHome(process.env, os.homedir()));
+            } catch (err) {
+                console.error("Could not add Arcanum to the application menu:", err);
+            }
+        }
+
         const ses = session.defaultSession;
         installInterception(ses, () => serverOrigin, clientRoot);
 
@@ -130,13 +141,15 @@ function start() {
     });
 }
 
-function createWindow(getServerOrigin: () => string | null): BrowserWindow {
-    const icon = app.isPackaged
+function windowIcon(): string {
+    return app.isPackaged
         ? path.join(process.resourcesPath, "icon.png")
         : path.join(app.getAppPath(), "build", "icons", "512x512.png");
+}
 
+function createWindow(getServerOrigin: () => string | null): BrowserWindow {
     const win = new BrowserWindow({
-        icon,
+        icon: windowIcon(),
         width: 1280,
         height: 820,
         minWidth: 420,

@@ -13,6 +13,12 @@ untrusted certificate, an unreachable server and something that isn't
 Arcanum. At every start it checks the saved server again and comes back to
 this screen if it doesn't answer.
 
+`/api/server` also says which API `protocol` the server speaks. The app
+knows which ones its bundled client understands (`SUPPORTED_PROTOCOLS` in
+`src/serverCheck.ts`); outside that range it asks to update the app (with a
+link to the GitHub release) or the server. When the server's `Protocol`
+goes up, move the range here in the same change.
+
 The window opens `https://<your server>/`, but `src/interception.ts`
 intercepts every https request to that origin:
 
@@ -60,4 +66,16 @@ interception.
 ```bash
 npm run dist:dir          # unpacked, fast: release/linux-unpacked/arcanum-messenger
 npm run dist              # AppImage, .deb, .rpm in release/
+npm run test:packages     # installs the .deb/.rpm in clean Ubuntu/Fedora containers (Docker)
+npm run icons             # after changing build/icon.svg (needs rsvg-convert)
+```
+
+The .deb and .rpm put the app in the application menu. The AppImage adds
+itself there on every start (`src/appImage.ts`), which also keeps the entry
+pointing at it after it's moved or replaced by a newer one. To take it out
+again:
+
+```bash
+rm ~/.local/share/applications/arcanum-messenger.desktop \
+   ~/.local/share/icons/hicolor/512x512/apps/arcanum-messenger.png
 ```

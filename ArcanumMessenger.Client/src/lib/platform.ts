@@ -1,7 +1,12 @@
 // Set by the desktop app's preload (ArcanumMessenger.Desktop/src/preload.cts)
 // before any page script runs, so this is already final at import time.
 
-export type ServerError = "invalid" | "insecure" | "certificate" | "unreachable" | "not-arcanum";
+export type ServerError =
+    | "invalid" | "insecure" | "certificate" | "unreachable" | "not-arcanum"
+    | "app-outdated" | "server-outdated";
+
+// Where the desktop app is downloaded from - installed by hand, no updater.
+export const DESKTOP_RELEASES_URL = "https://github.com/XBambinoX/ArcanumMessenger/releases/latest";
 
 export interface ArcanumDesktop {
     platform: string;

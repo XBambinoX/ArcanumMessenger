@@ -25,3 +25,18 @@ linux:
   maintainer: Arcanum Messenger
   # No spaces in download names: arcanum-messenger-1.2.3-x86_64.AppImage
   artifactName: arcanum-messenger-${version}-${arch}.${ext}
+deb:
+  # electron-builder's own list, plus ALSA: Electron links against it and a
+  # minimal Ubuntu doesn't have it (scripts/test-packages.sh caught this).
+  # libasound2t64 is its name from Ubuntu 24.04 on, libasound2 before.
+  depends:
+    - libgtk-3-0
+    - libnotify4
+    - libnss3
+    - libxss1
+    - libxtst6
+    - xdg-utils
+    - libatspi2.0-0
+    - libuuid1
+    - libsecret-1-0
+    - libasound2t64 | libasound2
