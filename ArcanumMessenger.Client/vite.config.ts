@@ -12,6 +12,15 @@ const keyPath = process.env.VITE_KEY_PATH
 
 export default defineConfig({
     plugins: [react()],
+    build: {
+        rolldownOptions: {
+            // setup.html is the desktop app's server screen - see its comment.
+            input: {
+                main: "index.html",
+                setup: "setup.html",
+            },
+        },
+    },
     server: {
         https: certPath && keyPath
             ? { cert: fs.readFileSync(certPath), key: fs.readFileSync(keyPath) }

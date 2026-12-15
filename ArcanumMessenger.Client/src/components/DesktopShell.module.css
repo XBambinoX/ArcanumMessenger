@@ -1,0 +1,222 @@
+.root {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    background:
+        radial-gradient(ellipse 60% 45% at 50% 38%, rgba(var(--accent-rgb), 0.09), transparent 70%),
+        rgb(var(--bg-rgb));
+    color: rgb(var(--text-rgb));
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.center {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    text-align: center;
+}
+
+.logo {
+    height: 84px;
+    width: auto;
+    margin-bottom: 22px;
+    filter: drop-shadow(0 0 22px rgba(var(--accent-rgb), 0.35));
+}
+
+.name {
+    margin: 0;
+    font-size: 2.3rem;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    line-height: 1;
+    background: linear-gradient(
+        135deg,
+        rgb(var(--text-rgb)) 25%,
+        rgb(var(--accent-light-rgb)) 60%,
+        rgb(var(--accent-cyan-rgb)) 100%
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+.sub {
+    margin: 6px 0 0;
+    font-size: 0.72rem;
+    letter-spacing: 0.34em;
+    text-transform: uppercase;
+    color: rgba(var(--accent-light-rgb), 0.65);
+}
+
+.hint {
+    margin: 18px 0 0;
+    font-size: 0.8rem;
+    color: rgba(var(--text-muted-rgb), 0.85);
+}
+
+.body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 280px;
+    margin-top: 36px;
+}
+
+.primary,
+.secondary {
+    height: 44px;
+    border-radius: 12px;
+    font: inherit;
+    font-size: 0.86rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+}
+
+.primary {
+    border: none;
+    color: rgb(var(--white-rgb));
+    background: linear-gradient(135deg, rgb(var(--accent-rgb)), rgb(var(--accent-deep-rgb)));
+    box-shadow: 0 4px 18px rgba(var(--accent-rgb), 0.3);
+}
+
+.primary:hover {
+    opacity: 0.9;
+}
+
+.secondary {
+    border: 1px solid rgba(var(--tint-rgb), 0.12);
+    color: rgba(var(--text-rgb), 0.85);
+    background: rgba(var(--tint-rgb), 0.04);
+}
+
+.secondary:hover {
+    background: rgba(var(--tint-rgb), 0.08);
+    border-color: rgba(var(--accent-light-rgb), 0.35);
+}
+
+.primary:focus-visible,
+.secondary:focus-visible {
+    outline: 2px solid rgba(var(--accent-light-rgb), 0.7);
+    outline-offset: 2px;
+}
+
+.input {
+    height: 44px;
+    padding: 0 14px;
+    border-radius: 12px;
+    border: 1px solid rgba(var(--tint-rgb), 0.12);
+    background: rgba(var(--tint-rgb), 0.04);
+    color: rgb(var(--text-rgb));
+    font: inherit;
+    font-size: 0.9rem;
+    text-align: center;
+    outline: none;
+    user-select: text;
+    -webkit-user-select: text;
+    transition: border-color 0.15s, background 0.15s;
+}
+
+.input::placeholder {
+    color: rgba(var(--text-muted-rgb), 0.55);
+}
+
+.input:focus {
+    border-color: rgba(var(--accent-light-rgb), 0.55);
+    background: rgba(var(--tint-rgb), 0.06);
+}
+
+.inputError {
+    border-color: rgba(var(--danger-rgb), 0.6);
+}
+
+.primary:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.error {
+    margin: 2px 0 0;
+    font-size: 0.76rem;
+    line-height: 1.45;
+    color: rgb(var(--danger-rgb));
+}
+
+.link {
+    align-self: center;
+    margin-top: 4px;
+    padding: 4px 8px;
+    border: none;
+    background: none;
+    color: rgba(var(--text-muted-rgb), 0.9);
+    font: inherit;
+    font-size: 0.78rem;
+    text-align: center;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.link:hover {
+    color: rgb(var(--accent-light-rgb));
+}
+
+.server {
+    margin: 0 0 14px;
+    font-size: 0.74rem;
+    color: rgba(var(--text-muted-rgb), 0.75);
+}
+
+.serverHost {
+    color: rgba(var(--text-rgb), 0.8);
+}
+
+.serverChange {
+    margin-left: 6px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: rgb(var(--accent-light-rgb));
+    font: inherit;
+    cursor: pointer;
+}
+
+.serverChange:hover {
+    text-decoration: underline;
+}
+
+.footer {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding-bottom: 24px;
+}
+
+.switchers {
+    display: flex;
+    gap: 10px;
+}
+
+/* A <form> that lays its fields out as if they sat straight in .body. */
+.form {
+    display: contents;
+}
+
+/* The one thing to do about an error, right under it (e.g. download). */
+.errorAction {
+    align-self: center;
+    margin-top: -2px;
+    color: rgb(var(--accent-light-rgb));
+    font-size: 0.8rem;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.errorAction:hover {
+    text-decoration: underline;
+}

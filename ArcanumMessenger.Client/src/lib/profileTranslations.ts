@@ -47,9 +47,14 @@ export interface ProfilePanelTranslation {
     themeSystem: string;
     themeDark: string;
     themeLight: string;
+    textSizeHeading: string;
+    textSizeHint: string;
     micHeading: string;
     micDefaultOption: string;
     micPermissionHint: string;
+    // Desktop: device names show without asking first, so an empty list
+    // just means there's no microphone.
+    micNoneDesktop: string;
     micMobileLimitationNote: string;
     everyoneOption: string;
     myContactsOption: string;
@@ -171,9 +176,12 @@ export const PROFILE_PANEL_TRANSLATIONS: Record<Language, ProfilePanelTranslatio
         themeSystem: "System",
         themeDark: "Dark",
         themeLight: "Light",
+        textSizeHeading: "Text size",
+        textSizeHint: "Also Ctrl + and Ctrl − or Ctrl + mouse wheel; Ctrl 0 goes back to 100%.",
         micHeading: "Microphone",
         micDefaultOption: "System default",
         micPermissionHint: "Send a voice message once to see your microphones here",
+        micNoneDesktop: "No microphone found",
         micMobileLimitationNote: "On most phone browsers only one generic microphone entry is available here, not each physical device - this only really lets you pick between devices on desktop.",
         everyoneOption: "Everyone",
         myContactsOption: "My Contacts",
@@ -226,9 +234,12 @@ export const PROFILE_PANEL_TRANSLATIONS: Record<Language, ProfilePanelTranslatio
         themeSystem: "Системна",
         themeDark: "Темна",
         themeLight: "Світла",
+        textSizeHeading: "Розмір тексту",
+        textSizeHint: "Також Ctrl + і Ctrl − або Ctrl + колесо миші; Ctrl 0 повертає 100%.",
         micHeading: "Мікрофон",
         micDefaultOption: "Системний за замовчуванням",
         micPermissionHint: "Надішліть голосове повідомлення хоча б раз, щоб побачити тут ваші мікрофони",
+        micNoneDesktop: "Мікрофон не знайдено",
         micMobileLimitationNote: "У більшості мобільних браузерів тут доступний лише один загальний пункт мікрофона, а не кожен фізичний пристрій окремо - реальний вибір між пристроями працює тільки на комп'ютері.",
         everyoneOption: "Усі",
         myContactsOption: "Мої контакти",
@@ -281,9 +292,12 @@ export const PROFILE_PANEL_TRANSLATIONS: Record<Language, ProfilePanelTranslatio
         themeSystem: "System",
         themeDark: "Dunkel",
         themeLight: "Hell",
+        textSizeHeading: "Textgröße",
+        textSizeHint: "Auch mit Strg + und Strg − oder Strg + Mausrad; Strg 0 stellt 100 % wieder her.",
         micHeading: "Mikrofon",
         micDefaultOption: "Systemstandard",
         micPermissionHint: "Sende einmal eine Sprachnachricht, um deine Mikrofone hier zu sehen",
+        micNoneDesktop: "Kein Mikrofon gefunden",
         micMobileLimitationNote: "Auf den meisten Handy-Browsern gibt es hier nur einen allgemeinen Mikrofon-Eintrag statt jedes einzelnen Geräts - eine echte Auswahl zwischen Geräten funktioniert nur am Desktop.",
         everyoneOption: "Alle",
         myContactsOption: "Meine Kontakte",

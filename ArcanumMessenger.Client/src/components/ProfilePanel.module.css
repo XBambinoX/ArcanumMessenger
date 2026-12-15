@@ -328,7 +328,22 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 4px 8px 10px 44px;
+    padding: 8px 4px 6px;
+}
+
+.textSizeSmall,
+.textSizeLarge {
+    font-weight: 600;
+    line-height: 1;
+    color: rgba(var(--text-muted-rgb), 0.75);
+}
+
+.textSizeSmall {
+    font-size: 11px;
+}
+
+.textSizeLarge {
+    font-size: 17px;
 }
 
 .rangeInput {

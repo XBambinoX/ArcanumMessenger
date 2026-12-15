@@ -1,5 +1,6 @@
 import { Routes, Route, Navigate } from "react-router";
 import WelcomePage from "./pages/WelcomePage";
+import DesktopWelcomePage from "./pages/DesktopWelcomePage";
 import RegisterPage from "./pages/RegisterPage";
 import LoginPage from "./pages/LoginPage";
 import TotpSetupPage from "./pages/TotpSetupPage";
@@ -9,6 +10,7 @@ import UnlockPage from "./pages/UnlockPage";
 import ErrorPage from "./pages/ErrorPage";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import NavigationSetter from "./lib/navigation";
+import { isDesktop } from "./lib/platform";
 
 function AppRoutes() {
     const { isAuthenticated, sessionChecked, needsUnlock } = useAuth();
@@ -30,7 +32,7 @@ function AppRoutes() {
                         />
                     }
                 />
-                <Route path="/welcome" element={<WelcomePage />} />
+                <Route path="/welcome" element={isDesktop ? <DesktopWelcomePage /> : <WelcomePage />} />
                 <Route path="/register" element={<RegisterPage />} />
                 <Route
                     path="/login"

@@ -6,9 +6,14 @@ const STORAGE_KEY = "theme";
 const THEMES: Theme[] = ["system", "dark", "light"];
 const CHANGE_EVENT = "theme-change";
 
+const isTheme = (value: string | null | undefined): value is Theme =>
+    (THEMES as string[]).includes(value ?? "");
+
 export function getTheme(): Theme {
     const stored = localStorage.getItem(STORAGE_KEY);
-    return (THEMES as string[]).includes(stored ?? "") ? (stored as Theme) : "system";
+    if (isTheme(stored)) return stored;
+    const desktopDefault = window.arcanumDesktop?.prefs.theme;
+    return isTheme(desktopDefault) ? desktopDefault : "system";
 }
 
 function applyTheme(theme: Theme): void {

@@ -22,6 +22,10 @@ export interface ChatWindowTranslation {
     cancelRecordingAria: string;
     sendRecordingAria: string;
     micPermissionDenied: string;
+    // The desktop app grants its own server the microphone and camera, so
+    // a refusal there isn't about browser site settings.
+    micBlockedDesktop: string;
+    cameraBlockedDesktop: string;
     cameraPermissionDenied: string;
     micNotFound: string;
     cameraNotFound: string;
@@ -186,6 +190,8 @@ export const CHAT_WINDOW_TRANSLATIONS: Record<Language, ChatWindowTranslation> =
         sendRecordingAria: "Send voice message",
         micPermissionDenied: "Microphone access is blocked - check your browser's site settings, and on phones also your system Settings app's permissions for this browser",
         cameraPermissionDenied: "Camera access is blocked - check your browser's site settings, and on phones also your system Settings app's permissions for this browser",
+        micBlockedDesktop: "Couldn't open the microphone - check that it's connected and not switched off in your system settings",
+        cameraBlockedDesktop: "Couldn't open the camera - check that it's connected and not switched off in your system settings",
         micNotFound: "No microphone found",
         cameraNotFound: "No camera found",
         micInUse: "The microphone is being used by another app",
@@ -226,6 +232,8 @@ export const CHAT_WINDOW_TRANSLATIONS: Record<Language, ChatWindowTranslation> =
         sendRecordingAria: "Надіслати голосове повідомлення",
         micPermissionDenied: "Доступ до мікрофона заблоковано - перевірте налаштування сайту в браузері, а на телефоні ще й дозволи браузера в системних налаштуваннях",
         cameraPermissionDenied: "Доступ до камери заблоковано - перевірте налаштування сайту в браузері, а на телефоні ще й дозволи браузера в системних налаштуваннях",
+        micBlockedDesktop: "Не вдалося відкрити мікрофон - перевірте, що він під'єднаний і не вимкнений у налаштуваннях системи",
+        cameraBlockedDesktop: "Не вдалося відкрити камеру - перевірте, що вона під'єднана і не вимкнена в налаштуваннях системи",
         micNotFound: "Мікрофон не знайдено",
         cameraNotFound: "Камеру не знайдено",
         micInUse: "Мікрофон використовується іншим застосунком",
@@ -266,6 +274,8 @@ export const CHAT_WINDOW_TRANSLATIONS: Record<Language, ChatWindowTranslation> =
         sendRecordingAria: "Sprachnachricht senden",
         micPermissionDenied: "Mikrofonzugriff ist blockiert - prüfe die Website-Einstellungen deines Browsers und auf dem Handy zusätzlich die Berechtigungen des Browsers in den Systemeinstellungen",
         cameraPermissionDenied: "Kamerazugriff ist blockiert - prüfe die Website-Einstellungen deines Browsers und auf dem Handy zusätzlich die Berechtigungen des Browsers in den Systemeinstellungen",
+        micBlockedDesktop: "Das Mikrofon konnte nicht geöffnet werden - prüfe, ob es angeschlossen und in den Systemeinstellungen nicht ausgeschaltet ist",
+        cameraBlockedDesktop: "Die Kamera konnte nicht geöffnet werden - prüfe, ob sie angeschlossen und in den Systemeinstellungen nicht ausgeschaltet ist",
         micNotFound: "Kein Mikrofon gefunden",
         cameraNotFound: "Keine Kamera gefunden",
         micInUse: "Das Mikrofon wird von einer anderen App verwendet",

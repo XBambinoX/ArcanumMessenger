@@ -1,0 +1,33 @@
+{
+  "name": "arcanum-messenger-desktop",
+  "productName": "Arcanum Messenger",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Desktop client for Arcanum Messenger",
+  "homepage": "https://github.com/XBambinoX/ArcanumMessenger",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "author": "Arcanum Messenger contributors",
+  "type": "module",
+  "main": "dist/main.js",
+  "scripts": {
+    "build:client": "npm --prefix ../ArcanumMessenger.Client run build -- --outDir ../ArcanumMessenger.Desktop/client --emptyOutDir",
+    "build": "tsc -p .",
+    "start": "npm run build && electron .",
+    "lint": "oxlint src spike e2e",
+    "typecheck": "tsc -p . --noEmit",
+    "test": "node --test dist/**/*.test.js",
+    "dist:dir": "npm run build:client && npm run build && electron-builder --linux --dir",
+    "dist": "npm run build:client && npm run build && electron-builder --linux --publish never",
+    "spike": "npm run build && electron spike/run.mjs",
+    "icons": "sh build/make-icons.sh",
+    "test:packages": "sh scripts/test-packages.sh",
+    "e2e": "npm run build && node e2e/run.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "oxlint": "^1.97.0",
+    "typescript": "^7.0.2"
+  }
+}

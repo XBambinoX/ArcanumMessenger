@@ -1,0 +1,6 @@
+node_modules/
+dist/
+# the web client build, copied in by `npm run build:client`
+client/
+# electron-builder output
+release/

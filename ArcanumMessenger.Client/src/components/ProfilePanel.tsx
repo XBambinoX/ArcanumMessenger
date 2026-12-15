@@ -19,6 +19,7 @@ import { setTheme, type Theme } from "../lib/theme";
 import { getPreferredMicId, setPreferredMicId } from "../lib/micPreference";
 import { APP_COMMON } from "../lib/appTranslations";
 import { PROFILE_PANEL_TRANSLATIONS } from "../lib/profileTranslations";
+import { desktop } from "../lib/platform";
 
 interface ProfilePanelProps {
     profile: User;
@@ -1019,6 +1020,8 @@ export default function ProfilePanel({ profile, onClose, onLogout, onUsernameCha
                             ))}
                         </div>
 
+                        <TextSizeSetting heading={tr.textSizeHeading} hint={tr.textSizeHint} />
+
                         <span className={styles.subGroupTitle}>{tr.micHeading}</span>
                         {micDevices.some((d) => d.label) ? (
                             <select
@@ -1036,9 +1039,9 @@ export default function ProfilePanel({ profile, onClose, onLogout, onUsernameCha
                                 ))}
                             </select>
                         ) : (
-                            <p className={styles.note}>{tr.micPermissionHint}</p>
+                            <p className={styles.note}>{desktop ? tr.micNoneDesktop : tr.micPermissionHint}</p>
                         )}
-                        <p className={styles.note}>{tr.micMobileLimitationNote}</p>
+                        {!desktop && <p className={styles.note}>{tr.micMobileLimitationNote}</p>}
                     </div>
                 );
 
@@ -1130,5 +1133,64 @@ export default function ProfilePanel({ profile, onClose, onLogout, onUsernameCha
                 />
             )}
         </div>
+    );
+}
+
+// Desktop only: in a browser, the browser's own zoom does this.
+function TextSizeSetting({ heading, hint }: { heading: string; hint: string }) {
+    const [zoom, setZoom] = useState<{ factor: number; levels: number[] } | null>(null);
+    // Where the thumb is mid-drag. Only the label follows it; the window
+    // zooms on release, so the slider doesn't rescale under the pointer.
+    const [dragged, setDragged] = useState<number | null>(null);
+    const inputRef = useRef<HTMLInputElement>(null);
+    const levels = zoom?.levels;
+
+    useEffect(() => {
+        if (!desktop) return;
+        let alive = true;
+        void desktop.zoom.get().then(z => { if (alive && z) setZoom(z); });
+        const stop = desktop.zoom.onChange(factor => setZoom(z => z && { ...z, factor }));
+        return () => { alive = false; stop(); };
+    }, []);
+
+    // The native change event: on release after a drag, on every key step.
+    useEffect(() => {
+        const input = inputRef.current;
+        if (!input || !levels) return;
+        const commit = () => {
+            const factor = levels[Number(input.value)];
+            setDragged(null);
+            setZoom(z => z && { ...z, factor });
+            desktop?.zoom.set(factor);
+        };
+        input.addEventListener("change", commit);
+        return () => input.removeEventListener("change", commit);
+    }, [levels]);
+
+    if (!zoom) return null;
+    const shown = dragged ?? zoom.factor;
+    const percent = `${Math.round(shown * 100)}%`;
+    return (
+        <>
+            <span className={styles.subGroupTitle}>{heading}</span>
+            <div className={styles.scaleSliderRow}>
+                <span className={styles.textSizeSmall} aria-hidden="true">A</span>
+                <input
+                    ref={inputRef}
+                    type="range"
+                    className={styles.rangeInput}
+                    min={0}
+                    max={zoom.levels.length - 1}
+                    step={1}
+                    value={zoom.levels.indexOf(shown)}
+                    onChange={(e) => setDragged(zoom.levels[Number(e.target.value)])}
+                    aria-label={heading}
+                    aria-valuetext={percent}
+                />
+                <span className={styles.textSizeLarge} aria-hidden="true">A</span>
+                <span className={styles.scaleValue}>{percent}</span>
+            </div>
+            <p className={styles.note}>{hint}</p>
+        </>
     );
 }

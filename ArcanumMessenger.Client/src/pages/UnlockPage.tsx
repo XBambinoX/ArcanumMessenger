@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import styles from "./UnlockPage.module.css";
+import AuthBrand from "../components/AuthBrand";
 import { deriveKeys } from "../crypto/kdf";
 import { getKdfSalt, getIdentityKeys } from "../api/userSettings";
 import { importPrivateKeyPkcs8, unwrapPrivateKey } from "../crypto/ecdh";
@@ -62,8 +63,11 @@ export default function UnlockPage() {
     };
 
     return (
-        <div className={styles.root}>
-            <div className={styles.card}>
+        <div className={styles.root} data-auth="root">
+            <div className={styles.card} data-auth="card">
+                <div data-auth="header">
+                    <AuthBrand />
+                </div>
                 <h1 className={styles.title}>{tr.title}</h1>
                 <p className={styles.subtitle}>{tr.subtitle}</p>
 

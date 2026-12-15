@@ -1,0 +1,66 @@
+appId: org.arcanum.messenger
+productName: Arcanum Messenger
+directories:
+  output: release
+files:
+  - dist/**/*
+  - "!dist/**/*.test.js"
+  - "!dist/**/*.map"
+  - package.json
+# The built web client ships inside the package, outside app.asar so it's
+# served straight from disk - see src/clientFiles.ts.
+extraResources:
+  - from: client
+    to: client
+  # The window's own icon (taskbar, alt-tab on X11); the menu entry's icon
+  # comes from linux.icon below.
+  - from: build/icons/512x512.png
+    to: icon.png
+  # The tray icon, plain and with an unread badge (build/make-icons.sh).
+  - from: build/tray
+    to: tray
+# Built into the Electron binary itself, so no flag or environment variable
+# can turn these back on: the app can't be run as a plain Node
+# (ELECTRON_RUN_AS_NODE), have code slipped in through NODE_OPTIONS, open
+# a debugger with --inspect, or load its code from anywhere but app.asar.
+# Cookies (the session) are stored encrypted with the system keyring -
+# KWallet on KDE, the Secret Service on GNOME.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
+  enableCookieEncryption: true
+  grantFileProtocolExtraPrivileges: false
+# The release workflow (.github/workflows/build.yml) puts the packages on
+# GitHub; electron-builder itself never uploads anything, not even on a tag.
+publish: null
+linux:
+  target: [AppImage, deb, rpm]
+  category: Network;InstantMessaging
+  executableName: arcanum-messenger
+  # Rendered from build/icon.svg by `npm run icons`, one PNG per size.
+  icon: build/icons
+  maintainer: Arcanum Messenger
+  # No spaces in download names: arcanum-messenger-1.2.3-x86_64.AppImage
+  artifactName: arcanum-messenger-${version}-${arch}.${ext}
+# What apt and dnf call it - the same name as the command and the menu
+# entry, rather than package.json's "arcanum-messenger-desktop".
+rpm:
+  packageName: arcanum-messenger
+deb:
+  packageName: arcanum-messenger
+  # electron-builder's own list, plus ALSA: Electron links against it and a
+  # minimal Ubuntu doesn't have it (scripts/test-packages.sh caught this).
+  # libasound2t64 is its name from Ubuntu 24.04 on, libasound2 before.
+  depends:
+    - libgtk-3-0
+    - libnotify4
+    - libnss3
+    - libxss1
+    - libxtst6
+    - xdg-utils
+    - libatspi2.0-0
+    - libuuid1
+    - libsecret-1-0
+    - libasound2t64 | libasound2

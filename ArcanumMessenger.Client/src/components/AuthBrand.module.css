@@ -1,0 +1,39 @@
+/* The start screen's mark (DesktopShell), a size smaller: these screens
+   still need room for their form under it. */
+.brand {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.logo {
+    height: 56px;
+    width: auto;
+    margin-bottom: 14px;
+    filter: drop-shadow(0 0 18px rgba(var(--accent-rgb), 0.35));
+}
+
+.name {
+    margin: 0;
+    font-size: 1.75rem;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    line-height: 1;
+    background: linear-gradient(
+        135deg,
+        rgb(var(--text-rgb)) 25%,
+        rgb(var(--accent-light-rgb)) 60%,
+        rgb(var(--accent-cyan-rgb)) 100%
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+.sub {
+    margin: 5px 0 0;
+    font-size: 0.66rem;
+    letter-spacing: 0.34em;
+    text-transform: uppercase;
+    color: rgba(var(--accent-light-rgb), 0.65);
+}
