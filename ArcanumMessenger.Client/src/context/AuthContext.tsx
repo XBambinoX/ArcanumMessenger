@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { checkSession, refreshSession } from "../api/session";
+import { getIdentityKeys } from "../api/userSettings";
 import * as sessionKeys from "../lib/sessionKeys";
 import { clearChatKeyCache } from "../lib/chatCrypto";
 import { setSessionExpiredHandler } from "../lib/authEvents";
@@ -45,6 +46,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // one; it's only true for the cookie-only auto-login path, which
     // never touches sessionKeys at all.
     const applyAuthenticated = (value: boolean) => {
+        // Signed out, or the session ended (revoked from another device,
+        // say): the desktop app's copy of the identity goes with it.
+        if (!value) sessionKeys.forgetKept();
         setIsAuthenticated(value);
         setNeedsUnlock(value && !sessionKeys.hasIdentity());
     };
@@ -57,11 +61,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             try {
                 const { success } = await checkSession();
                 if (success) {
+                    await sessionKeys.restoreKept(accountPublicKey);
                     applyAuthenticated(true);
                     setSessionChecked(true);
                     return;
                 }
                 const refreshRes = await refreshSession();
+                if (refreshRes.success) await sessionKeys.restoreKept(accountPublicKey);
                 applyAuthenticated(refreshRes.success);
             } catch {
                 applyAuthenticated(false);
@@ -124,6 +130,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             {children}
         </AuthContext.Provider>
     );
+}
+
+// The signed-in account's current public key, for sessionKeys.restoreKept().
+// null is an account with no keys yet; an error answer throws instead.
+async function accountPublicKey(): Promise<string | null> {
+    const { ecdhPublicKey } = await getIdentityKeys();
+    if (ecdhPublicKey === undefined) throw new Error("no answer from the server");
+    return ecdhPublicKey;
 }
 
 export function useAuth() {

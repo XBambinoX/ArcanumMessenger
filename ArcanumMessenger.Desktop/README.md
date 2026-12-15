@@ -32,6 +32,14 @@ encryption code, though, is the code that shipped with the app, not
 whatever the server sends that day. WebSockets aren't intercepted and go
 straight to the server.
 
+Unlike a browser tab, the app keeps the unlocked E2EE identity between
+runs, so starting it again doesn't ask for the password. It's encrypted
+with the system's password store (KWallet, GNOME Keyring) through
+`safeStorage` (`src/identityStore.ts`), kept for the server it was unlocked
+on only, and dropped on sign-out or when the session ends. With no
+password store nothing is kept, and the password is asked for as in a
+browser.
+
 ## Development
 
 ```bash
@@ -58,10 +66,10 @@ npm run build:client && npm run e2e   # the whole app, against the server at htt
 
 `npm run e2e` runs the real app with a throwaway profile and walks the
 server screen, the start screen, microphone and camera (Chromium's fake
-ones), text size, right-click menus, the window's size and the tray (hide
-on close, unread badge, second launch). It needs a running server this
-machine trusts (`E2E_SERVER` to point elsewhere); the tray checks are
-skipped on desktops without a tray.
+ones), text size, right-click menus, the kept identity, the window's size
+and the tray (hide on close, unread badge, second launch). It needs a
+running server this machine trusts (`E2E_SERVER` to point elsewhere); the
+tray checks are skipped on desktops without a tray.
 
 `npm run spike` starts `spike/echo-server.mjs` on `https://localhost:8443`
 with the installer's certificate (`~/.arcanum/certs`, or pass

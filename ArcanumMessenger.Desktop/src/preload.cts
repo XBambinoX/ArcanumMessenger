@@ -21,6 +21,13 @@ contextBridge.exposeInMainWorld("arcanumDesktop", {
         ipcRenderer.on("desktop:window-visible", listener);
         return () => { ipcRenderer.removeListener("desktop:window-visible", listener); };
     },
+    // The unlocked E2EE identity, kept encrypted between runs - nothing is
+    // kept without a system password store to encrypt it with.
+    identity: {
+        load: () => ipcRenderer.invoke("desktop:identity-load") as Promise<string | null>,
+        save: (identity: string) => ipcRenderer.send("desktop:identity-save", identity),
+        forget: () => ipcRenderer.send("desktop:identity-forget"),
+    },
     // Text size: the window's zoom factor, one of `levels`.
     zoom: {
         get: () => ipcRenderer.invoke("desktop:zoom-get") as Promise<{ factor: number; levels: number[] } | null>,

@@ -1,5 +1,5 @@
 import {
-    app, BrowserWindow, clipboard, ipcMain, Menu, screen, session, shell,
+    app, BrowserWindow, clipboard, ipcMain, Menu, safeStorage, screen, session, shell,
     type IpcMainEvent, type IpcMainInvokeEvent, type MenuItemConstructorOptions,
 } from "electron";
 import os from "node:os";
@@ -7,6 +7,7 @@ import path from "node:path";
 import { announceNewIcon, dataHome, integrateAppImage } from "./appImage.js";
 import { loadConfig, saveConfig, type DesktopConfig } from "./config.js";
 import { contextMenuItems } from "./contextMenu.js";
+import { forgetIdentity, loadIdentity, saveIdentity } from "./identityStore.js";
 import { installInterception, isSetupUrl, registerSetupScheme, SETUP_URL } from "./interception.js";
 import { parseServerOrigin } from "./routing.js";
 import { checkServer, normalizeServerInput, type ServerError } from "./serverCheck.js";
@@ -46,14 +47,15 @@ if (debugSwitch) {
 
 function start() {
     // No menu bar in a release build, and with it go its shortcuts: Ctrl+R
-    // would reload the messenger and drop its unlocked keys, Ctrl+Shift+I
-    // would open DevTools. Development builds keep Electron's default menu.
+    // would reload the messenger, Ctrl+Shift+I would open DevTools.
+    // Development builds keep Electron's default menu.
     if (app.isPackaged) Menu.setApplicationMenu(null);
 
     const clientRoot = app.isPackaged
         ? path.join(process.resourcesPath, "client")
         : path.join(app.getAppPath(), "client");
     const configFile = path.join(app.getPath("userData"), "config.json");
+    const identityFile = path.join(app.getPath("userData"), "identity");
 
     let config: DesktopConfig = loadConfig(configFile);
     let serverOrigin: string | null = overrideOrigin ?? config.server ?? null;
@@ -134,6 +136,19 @@ function start() {
         config = { ...config, language };
         saveConfig(configFile, config);
         tray?.setLanguage(language);
+    });
+
+    // The unlocked E2EE identity, kept between runs (see identityStore.ts) -
+    // for the messenger of the server it was unlocked on only.
+    ipcMain.handle("desktop:identity-load", e =>
+        fromMessenger(e) && serverOrigin ? loadIdentity(identityFile, safeStorage, serverOrigin) : null);
+    ipcMain.on("desktop:identity-save", (e, identity: unknown) => {
+        if (fromMessenger(e) && serverOrigin && typeof identity === "string") {
+            saveIdentity(identityFile, safeStorage, serverOrigin, identity);
+        }
+    });
+    ipcMain.on("desktop:identity-forget", e => {
+        if (fromMessenger(e)) forgetIdentity(identityFile);
     });
 
     // Text size, from the settings' slider.

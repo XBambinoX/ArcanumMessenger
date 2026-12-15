@@ -25,6 +25,14 @@ export interface ArcanumDesktop {
     // false when the window is hidden to the tray or minimized. The page
     // keeps running then, and document.visibilityState stays "visible".
     onWindowVisibility(callback: (visible: boolean) => void): () => void;
+    // The unlocked E2EE identity (sessionKeys' JSON), kept between runs
+    // encrypted with the system's password store, for this server only.
+    // load() gives null when none is kept or there's no password store.
+    identity: {
+        load(): Promise<string | null>;
+        save(identity: string): void;
+        forget(): void;
+    };
     // Text size: the window's zoom factor, one of `levels`. Ctrl +/−/0 and
     // Ctrl + mouse wheel change it too; onChange hears about every change.
     zoom: {

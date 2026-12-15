@@ -5,7 +5,7 @@
 // this machine trusts. The tray checks need a desktop with a tray (KDE) and
 // are skipped without one. Prints one line per check; exits 0 if all pass.
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -310,6 +310,36 @@ try {
     await cdp.evaluate(click("Back"));
     await waitFor(cdp, `location.origin === ${JSON.stringify(server)} && !!document.querySelector("footer p")`);
 
+    // The unlocked identity, kept between runs so a restart doesn't ask for
+    // the password. A made-up one: this profile has no account.
+    const identityFile = path.join(userData, "identity");
+    const identity = JSON.stringify({ privateKeyPkcs8: "e2e-private-key", publicKeyRaw: "e2e-public-key" });
+    const backend = await main.evaluate(`require("electron").safeStorage.getSelectedStorageBackend()`);
+    const keeps = backend !== "basic_text" && backend !== "unknown";
+    await cdp.evaluate(`window.arcanumDesktop.identity.save(${JSON.stringify(identity)}), true`);
+    await sleep(300);
+    if (!keeps) {
+        report("no password store, so no identity is kept", !existsSync(identityFile), backend);
+    } else {
+        report(`the unlocked identity is kept, encrypted with the password store (${backend})`,
+            existsSync(identityFile) && !readFileSync(identityFile).includes("e2e-private-key"));
+        const decrypted = await main.evaluate(`require("electron").safeStorage.decryptString(require("fs").readFileSync(${JSON.stringify(identityFile)}))`);
+        const kept = JSON.parse(decrypted ?? "{}");
+        report("...for this server only", kept.server === server && kept.identity === identity, kept.server);
+        report("...and the messenger reads it back", await cdp.evaluate(`window.arcanumDesktop.identity.load()`) === identity);
+        await cdp.evaluate(click("Change"));
+        await waitFor(cdp, `location.href === "app://setup/" && !!${find("Back")}`);
+        report("the server screen can't read it", await cdp.evaluate(`window.arcanumDesktop.identity.load()`) === null);
+        await cdp.evaluate(click("Back"));
+        await waitFor(cdp, `location.origin === ${JSON.stringify(server)} && !!document.querySelector("footer p")`);
+        report("the messenger, finding no session, forgets it",
+            !!await waitFor(main, `!require("fs").existsSync(${JSON.stringify(identityFile)})`, 5000));
+        // Once more, to read with the next run's key after the restart.
+        await cdp.evaluate(`window.arcanumDesktop.identity.save(${JSON.stringify(identity)}), true`);
+        await sleep(300);
+        copyFileSync(identityFile, identityFile + ".e2e");
+    }
+
     // Tray
     // Window size and state
     const winEval = expr => main.evaluate(`(w => ${expr})(require("electron").BrowserWindow.getAllWindows()[0])`);
@@ -364,6 +394,10 @@ try {
         && reopened.restoreSize?.width === 1000 && reopened.restoreSize?.height === 700, JSON.stringify(reopened));
     const dictionaries = existsSync(path.join(userData, "Dictionaries")) ? readdirSync(path.join(userData, "Dictionaries")) : [];
     report("no spellcheck dictionary was fetched", dictionaries.length === 0, dictionaries.join(", ") || "none");
+    if (keeps) {
+        const decrypted = await main.evaluate(`require("electron").safeStorage.decryptString(require("fs").readFileSync(${JSON.stringify(identityFile + ".e2e")}))`);
+        report("...and it can still decrypt the identity kept by the last run", JSON.parse(decrypted ?? "{}").identity === identity);
+    }
     cdp.close();
     main.close();
 } finally {
