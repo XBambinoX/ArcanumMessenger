@@ -1,5 +1,6 @@
 import { importPrivateKeyPkcs8 } from "../crypto/ecdh";
 import { toBase64, fromBase64 } from "../crypto/encoding";
+import { forgetMyUserId } from "./currentUser";
 
 /**
  * Holds this device's unwrapped E2EE identity keypair for the tab's
@@ -33,10 +34,13 @@ export function setIdentity(privateKeyPkcs8: Uint8Array, publicKeyRaw: Uint8Arra
     window.arcanumDesktop?.identity.save(JSON.stringify(stored));
 }
 
+// Signing out, or the session ending: what this tab knew about the account
+// goes, its user id included, so the next one to sign in starts clean.
 export function clearIdentity(): void {
     sessionStorage.removeItem(STORAGE_KEY);
     cachedPrivateKey = null;
     cachedPublicKeyRaw = null;
+    forgetMyUserId();
     forgetKept();
 }
 

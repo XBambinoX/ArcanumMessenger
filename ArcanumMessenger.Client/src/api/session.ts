@@ -1,11 +1,6 @@
 import { apiFetch, refreshOnce } from "../lib/apiFetch";
 import * as sessionKeys from "../lib/sessionKeys";
 
-export async function checkSession(): Promise<{ success: boolean; userId?: string }> {
-    const res = await apiFetch("/api/auth/me", { credentials: "include" });
-    return res.json();
-}
-
 // What the server says about this tab's session, asked once at startup.
 // Only a 401 is "signed-out": no answer, or a 502 from the proxy while the
 // server restarts, says nothing about the session either way. Plain fetch,
