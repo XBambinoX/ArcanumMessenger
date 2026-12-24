@@ -175,8 +175,7 @@ export default function ChatWindow({
     const [animatingIds, setAnimatingIds] = useState<Set<string>>(new Set());
     const [highlightedIds, setHighlightedIds] = useState<Set<string>>(new Set());
 
-
-    const [, forceTick] = useState(0);
+    const [, setToday] = useState(() => new Date().toDateString());
 
     const markAnimated = (id: string) => {
         setAnimatingIds((prev) => new Set(prev).add(id));
@@ -235,10 +234,7 @@ export default function ChatWindow({
     };
 
     useEffect(() => {
-        const interval = window.setInterval(() => {
-            forceTick((n) => n + 1);
-        }, 100);
-
+        const interval = window.setInterval(() => setToday(new Date().toDateString()), 60_000);
         return () => window.clearInterval(interval);
     }, []);
 
