@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, useEffect, type ReactElement } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, useEffect, type ReactElement } from "react";
 import { useNavigate } from "react-router";
 import type { User, UserSearchResult } from "../types/messenger";
 import styles from "./ProfilePanel.module.css";
@@ -11,6 +11,7 @@ import { getUserSettings,
     type UpdatePrivacySettingsRequest,
     type UpdateChatSettingsRequest } from "../api/userSettings";
 import { getBlockedUsers, unblockUser } from "../api/contacts";
+import { endOtherSessions, endSession, getSessions, type DeviceSession } from "../api/sessions";
 import { getMyAvatarUrl, getUserAvatarUrl, uploadMyAvatar, deleteMyAvatar } from "../api/users";
 import AvatarImage from "./AvatarImage";
 import DeleteAccountModal from "./DeleteAccountModal";
@@ -20,6 +21,7 @@ import { getPreferredMicId, setPreferredMicId } from "../lib/micPreference";
 import { APP_COMMON } from "../lib/appTranslations";
 import { PROFILE_PANEL_TRANSLATIONS } from "../lib/profileTranslations";
 import { desktop } from "../lib/platform";
+import { deviceLabel } from "../lib/deviceLabel";
 
 interface ProfilePanelProps {
     profile: User;
@@ -30,7 +32,7 @@ interface ProfilePanelProps {
     onAvatarChange?: () => void;
 }
 
-type Section = "main" | "account" | "notifications" | "privacy" | "chats" | "language" | "blocked";
+type Section = "main" | "account" | "notifications" | "privacy" | "chats" | "language" | "blocked" | "devices";
 type SaveStatus = "idle" | "saving" | "saved" | "error";
 type PrivacyField = "showLastSeen" | "showOnlineStatus" | "readReceipts" | "showPhoneNumber" | "showBio" | "showAvatar" | "showEmail" | "whoCanAddMe" | "totpEnabled";
 type ChatField = "theme" | "language";
@@ -181,6 +183,36 @@ const TrashIcon = () => (
         <path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m-8 0 1 12a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2l1-12" />
     </svg>
 );
+const MonitorIcon = () => (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="3" y="4" width="18" height="12" rx="2" />
+        <path d="M8 20h8M12 16v4" />
+    </svg>
+);
+const PhoneIcon = () => (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="7" y="2.5" width="10" height="19" rx="2" />
+        <path d="M11 18.5h2" />
+    </svg>
+);
+const SignOutIcon = () => (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+        <path d="M16 17l5-5-5-5M21 12H9" />
+    </svg>
+);
+
+// "Active now" within the 4 minutes an open app renews its session in (see
+// AuthContext), otherwise how long ago that last happened.
+function lastActiveText(lastUsedAt: string, language: Language, activeNow: string, lastActive: (when: string) => string): string {
+    const seconds = (Date.now() - Date.parse(lastUsedAt)) / 1000;
+    if (!(seconds >= 5 * 60)) return activeNow;
+    const [value, unit]: [number, Intl.RelativeTimeFormatUnit] =
+        seconds < 3600 ? [Math.round(seconds / 60), "minute"]
+        : seconds < 86400 ? [Math.round(seconds / 3600), "hour"]
+        : [Math.round(seconds / 86400), "day"];
+    return lastActive(new Intl.RelativeTimeFormat(language, { numeric: "auto" }).format(-value, unit));
+}
 
 const languageOptions: { id: SettingsState["language"]; label: string }[] = [
     { id: "en", label: "English" },
@@ -251,6 +283,7 @@ export default function ProfilePanel({ profile, onClose, onLogout, onUsernameCha
     const [viewportHeight, setViewportHeight] = useState<number | null>(null);
 
     const viewportRef = useRef<HTMLDivElement>(null);
+    const scrollRef = useRef<HTMLDivElement>(null);
     const incomingRef = useRef<HTMLDivElement>(null);
     const animationTimer = useRef<number | null>(null);
 
@@ -258,6 +291,11 @@ export default function ProfilePanel({ profile, onClose, onLogout, onUsernameCha
     const [kdfSalt, setKdfSalt] = useState<string | null>(null);
 
     const [blockedUsers, setBlockedUsers] = useState<UserSearchResult[]>([]);
+    // null while loading, or when it couldn't be had (sessionsFailed).
+    const [sessions, setSessions] = useState<DeviceSession[] | null>(null);
+    const [sessionsFailed, setSessionsFailed] = useState(false);
+    const [endingSessionId, setEndingSessionId] = useState<string | null>(null);
+    const [confirmEndOthers, setConfirmEndOthers] = useState(false);
 
     // Local only, never synced to the server - a deviceId from
     // enumerateDevices() is meaningless on a different browser/device, so
@@ -497,6 +535,10 @@ export default function ProfilePanel({ profile, onClose, onLogout, onUsernameCha
             setViewportHeight(viewportRef.current.offsetHeight);
         }
 
+        // Each section opens at its top, not where the last one was
+        // scrolled to (Devices sits at the bottom of a long Privacy).
+        scrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+
         setDirection(target === "main" ? "back" : "forward");
         setPrevSection(section);
         setSection(target);
@@ -558,6 +600,32 @@ export default function ProfilePanel({ profile, onClose, onLogout, onUsernameCha
     useEffect(() => {
         getBlockedUsers().then(setBlockedUsers);
     }, []);
+
+    const loadSessions = useCallback(async () => {
+        const list = await getSessions();
+        setSessions(list);
+        setSessionsFailed(list === null);
+    }, []);
+
+    // Fresh each time Privacy (for the count) or the list itself opens.
+    useEffect(() => {
+        if (section === "privacy" || section === "devices") void loadSessions();
+        if (section !== "devices") setConfirmEndOthers(false);
+    }, [section, loadSessions]);
+
+    const handleEndSession = async (id: string) => {
+        setEndingSessionId(id);
+        const ok = await endSession(id);
+        setEndingSessionId(null);
+        if (ok) setSessions((prev) => prev?.filter((s) => s.id !== id) ?? null);
+        else void loadSessions();
+    };
+
+    const handleEndOtherSessions = async () => {
+        setConfirmEndOthers(false);
+        await endOtherSessions();
+        void loadSessions();
+    };
 
     // enumerateDevices() never prompts for permission itself - labels just
     // come back blank until mic access has been granted. On Chrome/desktop,
@@ -965,8 +1033,86 @@ export default function ProfilePanel({ profile, onClose, onLogout, onUsernameCha
                             <span>{tr.blockedUsersRowLabel}</span>
                             <span className={styles.menuValue}>{blockedUsers.length}</span>
                         </button>
+
+                        <span className={styles.subGroupTitle}>{tr.sectionTitles.devices}</span>
+                        <button className={styles.blockedEntryRow} onClick={() => navigateTo("devices")}>
+                            <span>{tr.devicesRowLabel}</span>
+                            <span className={styles.menuValue}>{sessions?.length ?? ""}</span>
+                        </button>
                     </div>
                 );
+
+            case "devices": {
+                const current = sessions?.find((s) => s.isCurrent);
+                const others = sessions?.filter((s) => !s.isCurrent) ?? [];
+                const row = (s: DeviceSession, action: ReactElement | null) => {
+                    const label = deviceLabel(s.deviceName);
+                    const meta = s.isCurrent ? tr.activeNow : lastActiveText(s.lastUsedAt, language, tr.activeNow, tr.lastActive);
+                    return (
+                        <li key={s.id} className={styles.blockedRow}>
+                            <span className={styles.deviceIcon}>{label.mobile ? <PhoneIcon /> : <MonitorIcon />}</span>
+                            <span className={styles.deviceText}>
+                                <span className={styles.deviceName}>{label.name ?? tr.unknownDevice}</span>
+                                <span className={meta === tr.activeNow ? styles.deviceMetaActive : styles.deviceMeta}>{meta}</span>
+                            </span>
+                            {action}
+                        </li>
+                    );
+                };
+                return (
+                    <div className={styles.subPage}>
+                        {sessions === null ? (
+                            <p className={styles.fieldHint}>{sessionsFailed ? tr.devicesLoadFailed : common.loading}</p>
+                        ) : (
+                            <>
+                                {current && (
+                                    <>
+                                        <span className={styles.subGroupTitle}>{tr.thisDevice}</span>
+                                        <ul className={`${styles.blockedList} ${styles.deviceList}`}>{row(current, null)}</ul>
+                                    </>
+                                )}
+                                <span className={styles.subGroupTitle}>{tr.otherDevices}</span>
+                                {others.length === 0 ? (
+                                    <p className={styles.fieldHint}>{tr.noOtherDevices}</p>
+                                ) : (
+                                    <>
+                                        <ul className={`${styles.blockedList} ${styles.deviceList}`}>
+                                            {others.map((s) => row(s, (
+                                                <button
+                                                    className={styles.unblockBtn}
+                                                    onClick={() => handleEndSession(s.id)}
+                                                    disabled={endingSessionId === s.id}
+                                                >
+                                                    {tr.endSession}
+                                                </button>
+                                            )))}
+                                        </ul>
+                                        {confirmEndOthers ? (
+                                            <div className={styles.confirmBox}>
+                                                <span>{tr.endOtherSessionsConfirm}</span>
+                                                <div className={styles.confirmActions}>
+                                                    <button className={styles.unblockBtn} onClick={() => setConfirmEndOthers(false)}>
+                                                        {common.cancel}
+                                                    </button>
+                                                    <button className={styles.confirmDangerBtn} onClick={handleEndOtherSessions}>
+                                                        {tr.endOtherSessionsConfirmButton}
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        ) : (
+                                            <button className={styles.dangerRow} onClick={() => setConfirmEndOthers(true)}>
+                                                <SignOutIcon />
+                                                <span>{tr.endOtherSessions}</span>
+                                            </button>
+                                        )}
+                                    </>
+                                )}
+                                <p className={styles.fieldHint}>{tr.devicesHint}</p>
+                            </>
+                        )}
+                    </div>
+                );
+            }
 
             case "blocked":
                 return (
@@ -1074,7 +1220,7 @@ export default function ProfilePanel({ profile, onClose, onLogout, onUsernameCha
     return (
         <div className={styles.overlay} onClick={onClose}>
             <aside className={styles.panel} onClick={(e) => e.stopPropagation()}>
-                <div className={styles.panelScroll}>
+                <div ref={scrollRef} className={styles.panelScroll}>
                 <header className={styles.header}>
                     {section === "main" ? (
                         <h2 className={styles.title}>{sectionTitles.main}</h2>

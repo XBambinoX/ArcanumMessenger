@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { HubConnectionState, type HubConnection } from "@microsoft/signalr";
 import { useNavigate } from "react-router";
-import { logout } from "../api/session";
+import { logout, refreshSession } from "../api/session";
 import { getChats, markChatRead, setChatArchived } from "../api/chats";
 import { getMe, getUserPresence, getPresenceBulk, getMyAvatarUrl } from "../api/users";
 import { createChatHubConnection } from "../lib/chatHub";
@@ -394,6 +394,14 @@ export default function AppPage() {
             }));
         };
 
+        // A session of this account was ended from another device. Every
+        // device renews its own; for the one that was ended that fails, and
+        // AuthContext signs it out.
+        const handleSessionsChanged = () => {
+            void refreshSession();
+        };
+
+        connection.on("SessionsChanged", handleSessionsChanged);
         connection.on("ReceiveMessage", handleReceiveMessage);
         connection.on("MessageDeleted", handleMessageDeleted);
         connection.on("MessageEdited", handleMessageEdited);
@@ -403,6 +411,7 @@ export default function AppPage() {
         connection.on("UserOffline", handleUserOffline);
 
         return () => {
+            connection.off("SessionsChanged", handleSessionsChanged);
             connection.off("ReceiveMessage", handleReceiveMessage);
             connection.off("MessageDeleted", handleMessageDeleted);
             connection.off("MessageEdited", handleMessageEdited);

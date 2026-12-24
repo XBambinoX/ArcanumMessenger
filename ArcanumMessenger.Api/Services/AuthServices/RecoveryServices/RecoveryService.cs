@@ -1,9 +1,11 @@
 using ArcanumMessenger.Data;
+using ArcanumMessenger.Services.AuthServices.LoginServices;
 using Microsoft.EntityFrameworkCore;
 
 namespace ArcanumMessenger.Services.AuthServices.RecoveryServices;
 
-public class RecoveryService(AppDbContext db, RecoverySessionService recoverySession, EmailHasher emailHasher)
+public class RecoveryService(
+    AppDbContext db, RecoverySessionService recoverySession, EmailHasher emailHasher, DeviceSessionService deviceSessions)
 {
     private const int AttemptsLimit = 3;
     private const int AuthKeySize = 32;
@@ -118,6 +120,8 @@ public class RecoveryService(AppDbContext db, RecoverySessionService recoverySes
 
         await db.SaveChangesAsync(ct);
         await recoverySession.DeleteAsync(sessionId, ct);
+        // The devices that are online sign out now, not at their next refresh.
+        await deviceSessions.NotifyAsync(user.Id);
 
         return RecoveryResult.Ok();
     }
