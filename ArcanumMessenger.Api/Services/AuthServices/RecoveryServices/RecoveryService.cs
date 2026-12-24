@@ -110,6 +110,12 @@ public class RecoveryService(AppDbContext db, RecoverySessionService recoverySes
         await db.ChatMembers.Where(cm => cm.UserId == user.Id)
             .ExecuteUpdateAsync(s => s.SetProperty(cm => cm.WrappedChatKey, (string?)null), ct);
 
+        // Recovering is what you do when a device is lost or stolen, so no
+        // device stays signed in: each signs in again with the new password.
+        var now = DateTime.UtcNow;
+        await db.Sessions.Where(s => s.UserId == user.Id && s.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAt, now), ct);
+
         await db.SaveChangesAsync(ct);
         await recoverySession.DeleteAsync(sessionId, ct);
 

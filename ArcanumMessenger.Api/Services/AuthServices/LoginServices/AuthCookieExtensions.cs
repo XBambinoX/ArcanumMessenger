@@ -21,7 +21,7 @@ public static class AuthCookieExtensions
             HttpOnly = true,
             Secure = true,
             SameSite = sameSite,
-            Expires = DateTimeOffset.UtcNow.AddHours(TokenIssuanceService.SessionDurationHours)
+            Expires = DateTimeOffset.UtcNow + TokenIssuanceService.SessionDuration
         });
     }
 

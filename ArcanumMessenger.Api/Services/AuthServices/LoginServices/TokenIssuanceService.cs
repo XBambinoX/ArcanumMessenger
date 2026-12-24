@@ -6,7 +6,14 @@ namespace ArcanumMessenger.Services.AuthServices.LoginServices;
 
 public class TokenIssuanceService(AppDbContext db, JwtService jwtService)
 {
-    public const int SessionDurationHours = 24;
+    // How long a session lives without being used. Every refresh starts it
+    // over, so a device that's in use stays signed in, and one left alone
+    // this long has to sign in again. Not shorter: the desktop app may sit
+    // closed for days, and a fresh sign-in means the password and 2FA again.
+    // Signing out ends a session at once, and recovering the account ends
+    // all of them (RecoveryService).
+    public static readonly TimeSpan SessionDuration = TimeSpan.FromDays(30);
+
     // A refresh token is single-use - redeeming it revokes it and issues
     // a new one. Two legitimate near-simultaneous refresh calls (e.g. a
     // proactive keepalive timer and a reactive 401 retry, both firing
@@ -41,7 +48,7 @@ public class TokenIssuanceService(AppDbContext db, JwtService jwtService)
             DeviceType = deviceType,
             IpAddress = ipAddress,
             CreatedAt = now,
-            ExpiresAt = now.AddHours(SessionDurationHours),
+            ExpiresAt = now + SessionDuration,
             LastUsedAt = now
         });
 
@@ -115,7 +122,7 @@ public class TokenIssuanceService(AppDbContext db, JwtService jwtService)
             DeviceType = session.DeviceType,
             IpAddress = session.IpAddress,
             CreatedAt = now,
-            ExpiresAt = now.AddHours(SessionDurationHours),
+            ExpiresAt = now + SessionDuration,
             LastUsedAt = now
         };
         db.Sessions.Add(newSession);
