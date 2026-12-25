@@ -25,6 +25,8 @@ public class MessageService(
     // The client only ever sends picks from its own emoji list anyway; this
     // is just a sanity cap against a malformed or hostile request.
     private const int MaxEmojiLength = 32;
+    // As in Telegram: a bigger batch goes out as several albums.
+    public const int MaxAlbumSize = 10;
 
     private static ChatMessageDto BuildDto(
         Message message, string senderName, MediaAsset? media, Guid callerId, IReadOnlyList<MessageReactionDto> reactions) =>
@@ -34,7 +36,7 @@ public class MessageService(
             media is not null ? MediaAssetDto.FromEntity(media) : null,
             message.IsEdited, message.CreatedAt, message.SenderId == callerId,
             message.ForwardedFromSenderId, message.ForwardedFromSenderName,
-            reactions
+            reactions, message.AlbumId
         );
 
     // Raw (emoji -> reacting user ids) groups for a batch of messages, kept
@@ -93,7 +95,7 @@ public class MessageService(
             .Take(take + 1)
             .Select(m => new {
                 m.Id, m.ChatId, m.SenderId, m.ReplyToId, m.Content, m.Type, m.MediaId, m.IsEdited, m.CreatedAt,
-                m.ForwardedFromSenderId, m.ForwardedFromSenderName,
+                m.ForwardedFromSenderId, m.ForwardedFromSenderName, m.AlbumId,
             })
             .ToListAsync(ct);
 
@@ -115,7 +117,8 @@ public class MessageService(
             m.MediaId is { } mid && mediaById.TryGetValue(mid, out var asset) ? MediaAssetDto.FromEntity(asset) : null,
             m.IsEdited, m.CreatedAt, m.SenderId == callerId,
             m.ForwardedFromSenderId, m.ForwardedFromSenderName,
-            BuildReactionDtos(reactionGroups.GetValueOrDefault(m.Id), callerId)
+            BuildReactionDtos(reactionGroups.GetValueOrDefault(m.Id), callerId),
+            m.AlbumId
         )).ToList();
 
         //Read states
@@ -191,7 +194,8 @@ public class MessageService(
     }
 
     public async Task<(ChatMessageDto? Message, string? Reason)> SendMessageAsync(
-        ChatMember membership, string? content, Guid? replyToId, Guid? mediaId, bool asGif, bool asVideoNote, CancellationToken ct)
+        ChatMember membership, string? content, Guid? replyToId, Guid? mediaId, bool asGif, bool asVideoNote, Guid? albumId,
+        CancellationToken ct)
     {
         var trimmed = content?.Trim() ?? "";
         if (trimmed.Length > MaxContentLength)
@@ -254,6 +258,22 @@ public class MessageService(
             !await db.Messages.AnyAsync(m => m.Id == rid && m.ChatId == membership.ChatId && !m.IsDeleted, ct))
             return (null, "invalid_reply_to");
 
+        // Only photos and videos make an album, all from one sender - so no
+        // one can slip a message into somebody else's - and at most
+        // MaxAlbumSize of them.
+        if (albumId is { } aid)
+        {
+            if (media is null || (media.Kind != "image" && media.Kind != "video"))
+                return (null, "invalid_album");
+            var album = await db.Messages.AsNoTracking()
+                .Where(m => m.ChatId == membership.ChatId && m.AlbumId == aid)
+                .GroupBy(m => 1)
+                .Select(g => new { Count = g.Count(), OtherSender = g.Any(m => m.SenderId != membership.UserId) })
+                .FirstOrDefaultAsync(ct);
+            if (album is not null && (album.OtherSender || album.Count >= MaxAlbumSize))
+                return (null, "invalid_album");
+        }
+
         var message = new Message
         {
             ChatId = membership.ChatId,
@@ -262,6 +282,7 @@ public class MessageService(
             Content = trimmed.Length > 0 ? trimmed : null,
             MediaId = media?.Id,
             ReplyToId = replyToId,
+            AlbumId = albumId,
         };
         db.Messages.Add(message);
         membership.LastReadAt = DateTime.UtcNow;

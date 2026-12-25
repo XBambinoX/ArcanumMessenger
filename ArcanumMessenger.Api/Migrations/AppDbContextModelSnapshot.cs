@@ -185,6 +185,9 @@ namespace ArcanumMessenger.Migrations
                         .HasColumnType("uuid")
                         .HasDefaultValueSql("gen_random_uuid()");
 
+                    b.Property<Guid?>("AlbumId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("ChatId")
                         .HasColumnType("uuid");
 

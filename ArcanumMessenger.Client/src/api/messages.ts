@@ -43,6 +43,7 @@ export async function sendMessage(
     asGif?: boolean,
     replyToId?: string | null,
     asVideoNote?: boolean,
+    albumId?: string | null,
 ): Promise<ChatMessage | null> {
     const res = await apiFetch(`/api/chats/${chatId}/messages`, {
         method: "POST",
@@ -53,6 +54,7 @@ export async function sendMessage(
             mediaId: mediaId ?? null,
             asGif: asGif ?? false,
             asVideoNote: asVideoNote ?? false,
+            albumId: albumId ?? null,
         }),
     });
     const data = await res.json();

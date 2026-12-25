@@ -76,6 +76,8 @@ export interface ChatMessage {
     forwardedFromSenderId: string | null;
     forwardedFromSenderName: string | null;
     reactions: MessageReaction[];
+    // Shared by photos and videos sent together, shown as one grid.
+    albumId?: string | null;
 }
 
 export interface User {
