@@ -111,6 +111,18 @@ const MAX_COMPOSE_HEIGHT = 120;
 // most people already know what this row means without an explanation.
 const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
+// A picked or pasted image waiting to be sent, shown from the file itself -
+// the uploaded copy is ciphertext, and images get no thumbnail of their own.
+function LocalImagePreview({ file, className }: { file: File; className?: string }) {
+    const [url, setUrl] = useState<string | null>(null);
+    useEffect(() => {
+        const objectUrl = URL.createObjectURL(file);
+        setUrl(objectUrl);
+        return () => URL.revokeObjectURL(objectUrl);
+    }, [file]);
+    return url ? <img className={className} src={url} alt="" /> : null;
+}
+
 function dayLabel(iso: string, common: AppCommonTranslation): string {
     const date = new Date(iso);
     const today = new Date();
@@ -139,6 +151,8 @@ export default function ChatWindow({
     const [userInfo, setUserInfo] = useState<{ userId: string; user: User } | null>(null);
     const [chatInfoOpen, setChatInfoOpen] = useState(false);
     const [pendingMedia, setPendingMedia] = useState<MediaAsset | null>(null);
+    // The image file behind pendingMedia, for its preview; null for anything else.
+    const [pendingImage, setPendingImage] = useState<File | null>(null);
     const [sendAsGif, setSendAsGif] = useState(false);
     const [uploadingFile, setUploadingFile] = useState(false);
     const [uploadProgress, setUploadProgress] = useState<{ loaded: number; total: number } | null>(null);
@@ -469,6 +483,7 @@ export default function ChatWindow({
         const asGif = sendAsGif;
         const replyToId = replyTarget?.id ?? null;
         setPendingMedia(null);
+        setPendingImage(null);
         setSendAsGif(false);
         setReplyTarget(null);
         const sent = await sendMessage(chat.id, encrypted, media?.id, asGif, replyToId);
@@ -521,11 +536,29 @@ export default function ChatWindow({
         return true;
     };
 
-    const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const handleFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
         e.target.value = "";
-        if (!file) return;
+        if (file) void attachFile(file);
+    };
 
+    // An image pasted into the draft - a screenshot, or one copied from a
+    // page or an image viewer - attaches like a picked file. Text on the
+    // clipboard wins: copied spreadsheet cells or document text often carry
+    // a picture of themselves too. Editing has no attachments, and one
+    // upload runs at a time.
+    const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+        const file = e.clipboardData.files[0];
+        if (!file || e.clipboardData.getData("text/plain") !== "") return;
+        e.preventDefault();
+        if (editTarget || uploadingFile || uploadProgress) return;
+        void attachFile(file);
+    };
+
+    // Uploads a picked or pasted file as the draft's attachment, in place of
+    // any it already had.
+    const attachFile = async (file: File) => {
+        const replaced = pendingMedia;
         const chatKey = await getChatKey({ id: chat.id, wrappedChatKey: chat.wrappedChatKey });
         if (!chatKey) return; // no usable chat key yet - nothing safe to encrypt with
 
@@ -552,13 +585,17 @@ export default function ChatWindow({
             }
 
             if (media) {
-                setPendingMedia(media);
+                // The server only has the name encrypted.
+                const attached = { ...media, fileName: file.name };
+                setPendingMedia(attached);
+                setPendingImage(file.type.startsWith("image/") ? file : null);
+                if (replaced) deleteMedia(replaced.id);
 
                 if (file.type.startsWith("video/")) {
                     const frame = await extractVideoFirstFrame(file);
                     if (frame) {
                         const ok = await uploadMediaThumbnail(media.id, frame, chatKey, chat.id);
-                        if (ok) setPendingMedia({ ...media, hasThumbnail: true });
+                        if (ok) setPendingMedia({ ...attached, hasThumbnail: true });
                     }
                 }
             }
@@ -685,6 +722,7 @@ export default function ChatWindow({
     const handleRemovePendingMedia = () => {
         const media = pendingMedia;
         setPendingMedia(null);
+        setPendingImage(null);
         setSendAsGif(false);
         if (media) deleteMedia(media.id);
     };
@@ -1421,7 +1459,9 @@ export default function ChatWindow({
                                     </div>
                                 ) : pendingMedia && (
                                     <>
-                                        {pendingMedia.hasThumbnail ? (
+                                        {pendingImage ? (
+                                            <LocalImagePreview file={pendingImage} className={styles.pendingThumb} />
+                                        ) : pendingMedia.hasThumbnail ? (
                                             <EncryptedThumbnail
                                                 chat={{ id: chat.id, wrappedChatKey: chat.wrappedChatKey }}
                                                 mediaId={pendingMedia.id}
@@ -1525,6 +1565,7 @@ export default function ChatWindow({
                                     placeholder={tr.messagePlaceholder}
                                     value={draft}
                                     onChange={(e) => setDraft(e.target.value)}
+                                    onPaste={handlePaste}
                                     onKeyDown={(e) => {
                                         if (e.key === "Backspace" && handleBackspaceOverRegionalIndicator()) {
                                             e.preventDefault();
