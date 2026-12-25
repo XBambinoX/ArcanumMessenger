@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { HubConnection } from "@microsoft/signalr";
 import type { ChatMessage, ChatReadState, ChatSummary, MediaAsset, MessageReaction, SavedGifEntry, User } from "../types/messenger";
 import { getMessageHistory, sendMessage, deleteMessage, editMessage, forwardMessages, addReaction, removeReaction, type ForwardItem } from "../api/messages";
@@ -27,6 +27,8 @@ import StickerPicker from "./StickerPicker";
 import VoiceRecorderButton from "./VoiceRecorderButton";
 import ForwardPanel from "./ForwardPanel";
 import AvatarImage from "./AvatarImage";
+import MediaViewer, { type MediaViewerItem } from "./MediaViewer";
+import { isViewable, loadChatMediaPage } from "../lib/chatMedia";
 import MessageContextMenu, { type MessageContextMenuItem } from "./MessageContextMenu";
 import SwipeToReply from "./SwipeToReply";
 import styles from "./ChatWindow.module.css";
@@ -201,6 +203,12 @@ export default function ChatWindow({
     const [pendingGifSends, setPendingGifSends] = useState<{ tempId: string; media: MediaAsset }[]>([]);
     const [contextMenu, setContextMenu] = useState<{ message: ChatMessage; x: number; y: number } | null>(null);
     const [reactionPicker, setReactionPicker] = useState<{ messageId: string; x: number; y: number; placement: "up" | "down" } | null>(null);
+    // The message whose photo or video is open full-window.
+    const [viewerId, setViewerId] = useState<string | null>(null);
+    // Photos and videos from before the loaded part of the chat, fetched as
+    // the viewer gets to them. null: closed, nothing fetched yet.
+    const [viewerOlder, setViewerOlder] = useState<{ items: MediaViewerItem[]; hasMore: boolean } | null>(null);
+    const viewerLoadingRef = useRef(false);
     const [replyTarget, setReplyTarget] = useState<ChatMessage | null>(null);
     const [editTarget, setEditTarget] = useState<ChatMessage | null>(null);
     const [selectMode, setSelectMode] = useState(false);
@@ -969,6 +977,49 @@ export default function ChatWindow({
     const findMessage = (id: string | null) =>
         id ? messages.find((m) => m.id === id) : undefined;
 
+    const closeViewer = useCallback(() => {
+        setViewerId(null);
+        setViewerOlder(null);
+    }, []);
+
+    // What the viewer steps through: the chat's photos and videos. A gif is
+    // more of a sticker - it opens alone, and isn't among them.
+    const viewed = findMessage(viewerId);
+    const viewerItems: MediaViewerItem[] = !viewerId ? [] : [
+        // Scrolling up may have loaded some of them into the chat since.
+        ...(viewerOlder?.items ?? []).filter((item) => !findMessage(item.id)),
+        ...(viewed?.type === "gif" ? [viewed] : messages.filter(isAlbumKind)).flatMap((m) => m.media
+            ? [{ id: m.id, media: m.media, createdAt: m.createdAt, senderName: m.senderName, caption: m.content }]
+            : []),
+    ];
+
+    // Straight from the chat's media list, not through loadMore: a photo may
+    // be thousands of text messages away from the next one.
+    const loadOlderMedia = async () => {
+        if (viewerLoadingRef.current || viewed?.type === "gif" || messages.length === 0) return;
+        if (viewerOlder ? !viewerOlder.hasMore : !hasMore) return;
+
+        viewerLoadingRef.current = true;
+        try {
+            const found: MediaViewerItem[] = [];
+            let before = viewerOlder?.items[0]?.id ?? messages[0].id;
+            let more = true;
+            while (more && found.length === 0) {
+                const page = await loadChatMediaPage({ id: chat.id, wrappedChatKey: chat.wrappedChatKey }, before, "media");
+                for (const { messageId, createdAt, media } of page.items) {
+                    if (isViewable(media)) found.unshift({ id: messageId, createdAt, media });
+                }
+                more = page.hasMore && page.items.length > 0;
+                before = page.items.at(-1)?.messageId ?? before;
+            }
+            setViewerOlder((prev) => ({ items: [...found, ...(prev?.items ?? [])], hasMore: more }));
+        } catch {
+            // The next step back asks again.
+        } finally {
+            viewerLoadingRef.current = false;
+        }
+    };
+
     const handleAvatarClick = async () => {
         if (chat.type !== "direct" || !chat.otherUserId) return;
         const userId = chat.otherUserId;
@@ -1075,7 +1126,7 @@ export default function ChatWindow({
                                             className={albumTileStyles.media}
                                             loadingClassName={albumTileStyles.loading}
                                             alt={m.media.fileName}
-                                            openOnClick
+                                            onOpen={() => setViewerId(m.id)}
                                         />
                                     ) : (
                                         <EncryptedVideoPlayer
@@ -1085,7 +1136,7 @@ export default function ChatWindow({
                                             placeholderClassName={albumTileStyles.videoPlaceholder}
                                             playIconClassName={styles.videoPlayIcon}
                                             spinnerClassName={styles.videoSpinner}
-                                            openInNewTab
+                                            onOpen={() => setViewerId(m.id)}
                                         />
                                     )}
                                 >
@@ -1323,7 +1374,7 @@ export default function ChatWindow({
                                                 className={styles.mediaImage}
                                                 loadingClassName={styles.mediaImageLoading}
                                                 alt={message.media.fileName}
-                                                openOnClick
+                                                onOpen={() => setViewerId(message.id)}
                                             />
                                             {bareMedia && (
                                                 <span className={styles.mediaTime}>
@@ -1343,7 +1394,7 @@ export default function ChatWindow({
                                                     media={message.media}
                                                     className={styles.mediaGifVideo}
                                                     loadingClassName={styles.mediaImageLoading}
-                                                    openOnClick
+                                                    onOpen={() => setViewerId(message.id)}
                                                 />
                                             ) : (
                                                 // A real animated GIF file - always decrypted and loaded in full
@@ -1355,7 +1406,7 @@ export default function ChatWindow({
                                                     className={styles.mediaImage}
                                                     loadingClassName={styles.mediaImageLoading}
                                                     alt={message.media.fileName}
-                                                    openOnClick
+                                                    onOpen={() => setViewerId(message.id)}
                                                 />
                                             )}
                                             {bareMedia && (
@@ -1777,6 +1828,17 @@ export default function ChatWindow({
                     </>
                 )}
             </footer>
+
+            {viewerId && (
+                <MediaViewer
+                    chat={{ id: chat.id, wrappedChatKey: chat.wrappedChatKey }}
+                    items={viewerItems}
+                    currentId={viewerId}
+                    onNavigate={setViewerId}
+                    onClose={closeViewer}
+                    onNearStart={loadOlderMedia}
+                />
+            )}
 
             {userInfo && (
                 <UserInfoPanel

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import { getChatMedia, type ChatMediaItem } from "../api/messages";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ChatMediaItem } from "../api/messages";
+import { isViewable, loadChatMediaPage } from "../lib/chatMedia";
 import {
     EncryptedImage,
     EncryptedGifVideo,
@@ -7,6 +8,7 @@ import {
     downloadMediaToDisk,
     type KeyedChat,
 } from "./EncryptedMedia";
+import MediaViewer from "./MediaViewer";
 import MessageContextMenu from "./MessageContextMenu";
 import { formatFileSize } from "../lib/fileSize";
 import styles from "./ChatMediaGrid.module.css";
@@ -47,12 +49,13 @@ export default function ChatMediaGrid({ chat, tr, onJumpToMessage, onDeleteMessa
     const [loading, setLoading] = useState(true);
     const [loadingMore, setLoadingMore] = useState(false);
     const [contextMenu, setContextMenu] = useState<{ messageId: string; x: number; y: number } | null>(null);
+    const [viewerId, setViewerId] = useState<string | null>(null);
     const longPressTimer = useRef<number | null>(null);
 
     useEffect(() => {
         let cancelled = false;
         setLoading(true);
-        getChatMedia(chat.id, undefined, tab).then((result) => {
+        loadChatMediaPage(chat, undefined, tab).then((result) => {
             if (cancelled) return;
             setItems(result.items);
             setHasMore(result.hasMore);
@@ -61,17 +64,28 @@ export default function ChatMediaGrid({ chat, tr, onJumpToMessage, onDeleteMessa
         return () => {
             cancelled = true;
         };
-    }, [chat.id, tab]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [chat.id, chat.wrappedChatKey, tab]);
 
     const loadMore = async () => {
         if (loadingMore || !hasMore || items.length === 0) return;
         setLoadingMore(true);
         const oldest = items[items.length - 1];
-        const result = await getChatMedia(chat.id, oldest.messageId, tab);
+        const result = await loadChatMediaPage(chat, oldest.messageId, tab);
         setItems((prev) => [...prev, ...result.items]);
         setHasMore(result.hasMore);
         setLoadingMore(false);
     };
+
+    const closeViewer = useCallback(() => setViewerId(null), []);
+    // The grid runs newest first, the viewer like the chat.
+    const viewerItems = useMemo(
+        () => items
+            .filter(({ media }) => isViewable(media))
+            .map(({ messageId, createdAt, media }) => ({ id: messageId, createdAt, media }))
+            .reverse(),
+        [items],
+    );
 
     const clearLongPressTimer = () => {
         if (longPressTimer.current !== null) {
@@ -128,7 +142,7 @@ export default function ChatMediaGrid({ chat, tr, onJumpToMessage, onDeleteMessa
                                     className={styles.tile}
                                     loadingClassName={styles.tileLoading}
                                     alt={media.fileName}
-                                    openOnClick
+                                    onOpen={() => setViewerId(messageId)}
                                 />
                             </div>
                         );
@@ -143,7 +157,7 @@ export default function ChatMediaGrid({ chat, tr, onJumpToMessage, onDeleteMessa
                                         media={media}
                                         className={styles.tile}
                                         loadingClassName={styles.tileLoading}
-                                        openOnClick
+                                        onOpen={() => setViewerId(messageId)}
                                     />
                                 ) : (
                                     <EncryptedImage
@@ -152,7 +166,7 @@ export default function ChatMediaGrid({ chat, tr, onJumpToMessage, onDeleteMessa
                                         className={styles.tile}
                                         loadingClassName={styles.tileLoading}
                                         alt={media.fileName}
-                                        openOnClick
+                                        onOpen={() => setViewerId(messageId)}
                                     />
                                 )}
                             </div>
@@ -169,7 +183,7 @@ export default function ChatMediaGrid({ chat, tr, onJumpToMessage, onDeleteMessa
                                     placeholderClassName={`${styles.tile} ${styles.videoPlaceholderTile}`}
                                     playIconClassName={styles.playIcon}
                                     spinnerClassName={styles.tileSpinner}
-                                    openInNewTab
+                                    onOpen={() => setViewerId(messageId)}
                                 />
                             </div>
                         );
@@ -199,6 +213,17 @@ export default function ChatMediaGrid({ chat, tr, onJumpToMessage, onDeleteMessa
                 <button className={styles.loadMoreBtn} onClick={loadMore} disabled={loadingMore}>
                     {tr.loadMore}
                 </button>
+            )}
+
+            {viewerId && (
+                <MediaViewer
+                    chat={chat}
+                    items={viewerItems}
+                    currentId={viewerId}
+                    onNavigate={setViewerId}
+                    onClose={closeViewer}
+                    onNearStart={loadMore}
+                />
             )}
 
             {contextMenu && (

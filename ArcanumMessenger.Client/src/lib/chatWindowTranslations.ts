@@ -49,6 +49,17 @@ export interface ChatWindowTranslation {
     deleteMessage: string;
 }
 
+export interface MediaViewerTranslation {
+    title: string;
+    close: string;
+    save: string;
+    previous: string;
+    next: string;
+    failed: string;
+    retry: string;
+    unsupported: string;
+}
+
 export interface GifPickerTranslation {
     title: string;
     closeAria: string;
@@ -79,6 +90,39 @@ export interface EmojiPickerTranslation {
     closeAria: string;
     categories: EmojiCategoryLabels;
 }
+
+export const MEDIA_VIEWER_TRANSLATIONS: Record<Language, MediaViewerTranslation> = {
+    en: {
+        title: "Photos and videos",
+        close: "Close",
+        save: "Save",
+        previous: "Previous",
+        next: "Next",
+        failed: "Couldn't load this file",
+        retry: "Try again",
+        unsupported: "This format can't be shown here - save the file to open it",
+    },
+    uk: {
+        title: "Фото й відео",
+        close: "Закрити",
+        save: "Зберегти",
+        previous: "Попереднє",
+        next: "Наступне",
+        failed: "Не вдалося завантажити файл",
+        retry: "Спробувати ще раз",
+        unsupported: "Цей формат не можна показати тут – збережіть файл, щоб відкрити його",
+    },
+    de: {
+        title: "Fotos und Videos",
+        close: "Schließen",
+        save: "Speichern",
+        previous: "Vorheriges",
+        next: "Nächstes",
+        failed: "Die Datei konnte nicht geladen werden",
+        retry: "Erneut versuchen",
+        unsupported: "Dieses Format kann hier nicht angezeigt werden – speichere die Datei, um sie zu öffnen",
+    },
+};
 
 export const GIF_PICKER_TRANSLATIONS: Record<Language, GifPickerTranslation> = {
     en: {
