@@ -58,7 +58,7 @@ const skipRefresh = [
 
 export async function apiFetch(
     path: string,
-    init?: RequestInit,
+    init?: RequestInit & { quiet?: boolean },
     _isRetry = false,
 ): Promise<Response> {
     let res: Response;
@@ -81,7 +81,7 @@ export async function apiFetch(
             throw networkErr;
         }
 
-        reportServerError({
+        if (!init?.quiet) reportServerError({
             status: 0,
             path,
             message: "Could not reach the server",
@@ -107,7 +107,7 @@ export async function apiFetch(
             if (body?.message) message = body.message;
         } catch { }
 
-        reportServerError({
+        if (!init?.quiet) reportServerError({
             status: res.status,
             path,
             message,

@@ -1,8 +1,9 @@
 import { apiFetch } from "../lib/apiFetch";
 import type { ChatSummary } from "../types/messenger";
 
-export async function getChats(): Promise<ChatSummary[]> {
-    const res = await apiFetch("/api/chats", { credentials: "include" });
+export async function getChats(quiet = false): Promise<ChatSummary[]> {
+    const res = await apiFetch("/api/chats", { credentials: "include", quiet });
+    if (!res.ok) throw new Error(`chats: ${res.status}`);
     const data = await res.json();
     return data.chats ?? [];
 }
@@ -115,8 +116,9 @@ export interface ChatMemberInfo {
 
 export async function getChatMembers(
     chatId: string,
+    quiet = false,
 ): Promise<{ description: string | null; members: ChatMemberInfo[] } | null> {
-    const res = await apiFetch(`/api/chats/${chatId}/members`, { credentials: "include" });
+    const res = await apiFetch(`/api/chats/${chatId}/members`, { credentials: "include", quiet });
     const data = await res.json();
     if (!data.success) return null;
     return { description: data.description ?? null, members: data.members ?? [] };

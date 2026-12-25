@@ -203,7 +203,7 @@ public class ChatService(
         });
         await db.SaveChangesAsync(ct);
 
-        await NotifyChatCreatedAsync(chat.Id, [otherUserId], ct);
+        await NotifyChatCreatedAsync(chat.Id, [callerId, otherUserId], ct);
 
         return (await GetChatSummaryAsync(chat.Id, callerId, ct), null);
     }
@@ -257,7 +257,7 @@ public class ChatService(
             });
         await db.SaveChangesAsync(ct);
 
-        await NotifyChatCreatedAsync(chat.Id, members, ct);
+        await NotifyChatCreatedAsync(chat.Id, [callerId, .. members], ct);
 
         return (await GetChatSummaryAsync(chat.Id, callerId, ct), null);
     }
@@ -392,6 +392,16 @@ public class ChatService(
             .ToListAsync(ct);
         foreach (var id in memberIds)
             await hub.Clients.User(id.ToString()).ChatMemberRoleChanged(chatId, targetUserId, role);
+    }
+
+    public async Task NotifyAvatarChangedAsync(Guid chatId, CancellationToken ct)
+    {
+        var memberIds = await db.ChatMembers.AsNoTracking()
+            .Where(cm => cm.ChatId == chatId)
+            .Select(cm => cm.UserId)
+            .ToListAsync(ct);
+        foreach (var id in memberIds)
+            await hub.Clients.User(id.ToString()).ChatAvatarChanged(chatId);
     }
 
     // The owner's own row is stored with Role "admin" too, so this single
@@ -632,7 +642,10 @@ public class ChatService(
                 null, false, systemMessage.CreatedAt, false);
 
             foreach (var id in remainingMemberIds)
+            {
                 await hub.Clients.User(id.ToString()).ReceiveMessage(dto);
+                await hub.Clients.User(id.ToString()).ChatMemberRemoved(chatId, userId);
+            }
         }
 
         await hub.Clients.User(userId.ToString()).ChatDeleted(chatId);

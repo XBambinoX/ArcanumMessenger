@@ -10,11 +10,14 @@ export interface MessageHistoryResult {
 export async function getMessageHistory(
     chatId: string,
     before?: string,
+    quiet = false,
 ): Promise<MessageHistoryResult> {
     const params = before ? `?before=${before}` : "";
     const res = await apiFetch(`/api/chats/${chatId}/messages${params}`, {
         credentials: "include",
+        quiet,
     });
+    if (quiet && !res.ok) throw new Error(`messages: ${res.status}`);
     const data = await res.json();
     return { messages: data.messages ?? [], hasMore: data.hasMore ?? false, readStates: data.readStates ?? [] };
 }

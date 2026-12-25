@@ -54,6 +54,22 @@ function appendUnique(prev: ChatMessage[], toAdd: ChatMessage[]): ChatMessage[] 
     return unique.length > 0 ? [...prev, ...unique] : prev;
 }
 
+// Puts the newest page of history, loaded again after the connection was
+// down, over what's on screen. That page is right about everything it spans,
+// deletions included; older messages the user scrolled up to stay, unless so
+// much was missed that a gap would be left between them and the page.
+function mergeLatest(prev: ChatMessage[], page: ChatMessage[]): { messages: ChatMessage[]; keptOlder: boolean } {
+    if (page.length === 0) return { messages: [], keptOlder: false };
+
+    const time = (m: ChatMessage) => new Date(m.createdAt).getTime();
+    const pageIds = new Set(page.map((m) => m.id));
+    const rest = prev.filter((m) => !pageIds.has(m.id));
+    const older = rest.length < prev.length ? rest.filter((m) => time(m) < time(page[0])) : [];
+    // Arrived live while the page was loading.
+    const newer = rest.filter((m) => time(m) > time(page[page.length - 1]));
+    return { messages: [...older, ...page, ...newer], keptOlder: older.length > 0 };
+}
+
 // A reply/quote preview has no room for the full bubble, and a captionless
 // photo/video/gif has no text at all to show there otherwise.
 function replySnippet(message: ChatMessage, common: AppCommonTranslation): string {
@@ -98,6 +114,8 @@ function MessageStatusIcon({ read }: { read: boolean }) {
 interface ChatWindowProps {
     chat: ChatSummary;
     connection: HubConnection | null;
+    // Goes up each time the live connection comes back.
+    liveCount: number;
     onStartChat: (chat: ChatSummary) => void;
     onChatRemoved: (chatId: string) => void;
     presence?: { isOnline: boolean; lastSeen: string | null };
@@ -148,7 +166,7 @@ function dayLabel(iso: string, common: AppCommonTranslation): string {
 }
 
 export default function ChatWindow({
-    chat, connection, onStartChat, onChatRemoved, presence, chatAvatarNonce, onChatAvatarChanged, onBack,
+    chat, connection, liveCount, onStartChat, onChatRemoved, presence, chatAvatarNonce, onChatAvatarChanged, onBack,
 }: ChatWindowProps) {
     const language = useLanguage();
     const isMobile = useIsMobile();
@@ -350,6 +368,35 @@ export default function ChatWindow({
         // provisioning it after the chat was first opened with none) so
         // already-loaded ciphertext gets a chance to decrypt properly.
     }, [chat.id, chat.wrappedChatKey]);
+
+    // Messages, edits and deletions sent while the connection was down never
+    // arrive on their own.
+    const loadedLiveCountRef = useRef(liveCount);
+    const messageListRef = useRef(messages);
+    useEffect(() => {
+        messageListRef.current = messages;
+    }, [messages]);
+    useEffect(() => {
+        if (loadedLiveCountRef.current === liveCount) return;
+        loadedLiveCountRef.current = liveCount;
+
+        let cancelled = false;
+        (async () => {
+            const history = await getMessageHistory(chat.id, undefined, true);
+            const page = await decryptIncomingList({ id: chat.id, wrappedChatKey: chat.wrappedChatKey }, history.messages);
+            if (cancelled) return;
+            const merged = mergeLatest(messageListRef.current, page);
+            setMessages(merged.messages);
+            if (!merged.keptOlder) setHasMore(history.hasMore);
+            setReadStates(history.readStates);
+        })().catch(() => {
+            // Offline again: the next time it comes back loads this.
+        });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [liveCount, chat.id, chat.wrappedChatKey]);
 
     // Best-effort, fire-and-forget: whenever this chat is opened, fix
     // whatever missing chat-key state this client happens to be able to
@@ -1745,6 +1792,7 @@ export default function ChatWindow({
                 <ChatInfoPanel
                     chat={chat}
                     connection={connection}
+                    liveCount={liveCount}
                     onClose={() => setChatInfoOpen(false)}
                     onChatRemoved={onChatRemoved}
                     chatAvatarNonce={chatAvatarNonce}
