@@ -16,57 +16,79 @@ export interface DownloadableMedia {
 
 type DecryptStatus = "idle" | "loading" | "ready" | "error";
 
-// Decrypts a chat media asset into a local object URL, either eagerly on
-// mount (photos/gifs - small enough that there's no reason to wait) or on
-// demand via the returned `start()` (video - only decrypt/download the
-// (possibly huge) file once someone actually asks to watch it).
+// How far outside the visible part of the chat a photo starts loading -
+// a couple of screens, so it's normally there before it's scrolled to.
+const LOAD_AHEAD = "1500px";
+
+// Decrypts a chat media asset into a local object URL, either by itself once
+// it's about to come into view (photos/gifs - the caller puts placeholderRef
+// on what it shows meanwhile) or on demand via the returned `start()` (video -
+// only decrypt/download the (possibly huge) file once someone actually asks
+// to watch it).
 function useDecryptedMediaUrl(chat: KeyedChat, media: DownloadableMedia, auto: boolean) {
     const [url, setUrl] = useState<string | null>(null);
     const [status, setStatus] = useState<DecryptStatus>("idle");
     const urlRef = useRef<string | null>(null);
-    const startedRef = useRef(false);
+    const placeholderRef = useRef<HTMLDivElement | null>(null);
+    // The download under way or done - null means start() may run.
+    const downloadRef = useRef<AbortController | null>(null);
 
     const start = () => {
-        if (startedRef.current) return;
-        startedRef.current = true;
+        if (downloadRef.current) return;
+        const download = new AbortController();
+        downloadRef.current = download;
         setStatus("loading");
 
         (async () => {
-            const chatKey = await getChatKey({ id: chat.id, wrappedChatKey: chat.wrappedChatKey });
-            if (!chatKey) {
-                startedRef.current = false;
-                setStatus("error");
-                return;
-            }
             try {
-                const blob = await downloadAndDecryptMedia(chatKey, chat.id, media);
+                const chatKey = await getChatKey({ id: chat.id, wrappedChatKey: chat.wrappedChatKey });
+                if (!chatKey) throw new Error("no chat key");
+                const blob = await downloadAndDecryptMedia(chatKey, chat.id, media, undefined, download.signal);
+                // Gone from the screen meanwhile: a URL made now would never
+                // be revoked, and keep the whole file in memory.
+                if (download.signal.aborted) return;
                 const objectUrl = URL.createObjectURL(blob);
                 urlRef.current = objectUrl;
                 setUrl(objectUrl);
                 setStatus("ready");
             } catch {
-                // Resetting this (rather than leaving it stuck true) is what
-                // makes calling start() again - e.g. a tap on the failed
+                if (download.signal.aborted) return;
+                // Resetting this (rather than leaving it set) is what makes
+                // calling start() again - e.g. a tap on the failed
                 // placeholder - actually retry instead of silently no-op'ing,
                 // which is the whole point of exposing start() as a retry.
-                startedRef.current = false;
+                downloadRef.current = null;
                 setStatus("error");
             }
         })();
     };
 
     useEffect(() => {
-        if (auto) start();
+        let observer: IntersectionObserver | null = null;
+        if (auto && placeholderRef.current) {
+            observer = new IntersectionObserver((entries) => {
+                if (!entries.some((e) => e.isIntersecting)) return;
+                observer?.disconnect();
+                start();
+                // scrollMargin is what reaches past the edge of the chat's
+                // own scroll area; a browser without it loads on sight.
+            }, { rootMargin: LOAD_AHEAD, scrollMargin: LOAD_AHEAD });
+            observer.observe(placeholderRef.current);
+        }
         return () => {
+            observer?.disconnect();
+            downloadRef.current?.abort();
+            downloadRef.current = null;
             if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+            urlRef.current = null;
         };
         // Only re-run if the underlying asset actually changes - `start`
         // itself is stable enough for this (re-created each render, but
-        // guarded by startedRef so it's a no-op past the first real call).
+        // guarded by downloadRef so it's a no-op past the first real call).
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [media.id]);
 
-    return { url, status, start };
+    return { url, status, start, placeholderRef };
 }
 
 // Same shape as useDecryptedMediaUrl but for the (always small, always
@@ -125,8 +147,8 @@ export function EncryptedThumbnail({ chat, mediaId, className, alt }: EncryptedT
 // loading, its URL.revokeObjectURL cleanup would invalidate the very blob
 // the new tab is trying to open, and the browser reports it as an
 // unsupported/corrupt file even though nothing was actually wrong with the
-// decrypted bytes. This one is intentionally never revoked - it belongs to
-// whatever tab the browser opened, not to this component.
+// decrypted bytes. This one belongs to the tab it was opened in, and goes
+// when that tab is closed.
 //
 // A blob: URL opened as a page runs on this app's own origin, and its type
 // is whatever the sender claimed - so only types a browser shows as a
@@ -153,7 +175,17 @@ async function openFullSize(chat: KeyedChat, media: DownloadableMedia): Promise<
         const chatKey = await getChatKey({ id: chat.id, wrappedChatKey: chat.wrappedChatKey });
         if (!chatKey) return false;
         const blob = await downloadAndDecryptMedia(chatKey, chat.id, media);
-        window.open(URL.createObjectURL(new Blob([blob], { type })), "_blank");
+        const url = URL.createObjectURL(new Blob([blob], { type }));
+        const tab = window.open(url, "_blank");
+        if (!tab) {
+            URL.revokeObjectURL(url);
+            return false;
+        }
+        const timer = window.setInterval(() => {
+            if (!tab.closed) return;
+            window.clearInterval(timer);
+            URL.revokeObjectURL(url);
+        }, 2_000);
         return true;
     } catch {
         // A slow/dropped connection shouldn't surface as an unhandled
@@ -203,7 +235,7 @@ function handleRetryClick(e: React.MouseEvent, start: () => void) {
 }
 
 export function EncryptedImage({ chat, media, className, loadingClassName, alt, openOnClick }: EncryptedImageProps) {
-    const { url, status, start } = useDecryptedMediaUrl(chat, media, true);
+    const { url, status, start, placeholderRef } = useDecryptedMediaUrl(chat, media, true);
     const ratioVar = useMediaAspectVar(media);
     if (status === "error") {
         return (
@@ -218,7 +250,7 @@ export function EncryptedImage({ chat, media, className, loadingClassName, alt, 
     }
     if (!url) {
         return (
-            <div className={`${className ?? ""} ${loadingClassName ?? ""} ${styles.loading}`} style={ratioVar}>
+            <div ref={placeholderRef} className={`${className ?? ""} ${loadingClassName ?? ""} ${styles.loading}`} style={ratioVar}>
                 <span className={styles.spinner} />
             </div>
         );
@@ -237,7 +269,7 @@ export function EncryptedImage({ chat, media, className, loadingClassName, alt, 
 // same eager-decrypt treatment as a photo, just rendered as a looping,
 // controls-less <video> instead of an <img>.
 export function EncryptedGifVideo({ chat, media, className, loadingClassName, openOnClick }: EncryptedImageProps) {
-    const { url, status, start } = useDecryptedMediaUrl(chat, media, true);
+    const { url, status, start, placeholderRef } = useDecryptedMediaUrl(chat, media, true);
     const ratioVar = useMediaAspectVar(media);
     if (status === "error") {
         return (
@@ -252,7 +284,7 @@ export function EncryptedGifVideo({ chat, media, className, loadingClassName, op
     }
     if (!url) {
         return (
-            <div className={`${className ?? ""} ${loadingClassName ?? ""} ${styles.loading}`} style={ratioVar}>
+            <div ref={placeholderRef} className={`${className ?? ""} ${loadingClassName ?? ""} ${styles.loading}`} style={ratioVar}>
                 <span className={styles.spinner} />
             </div>
         );
