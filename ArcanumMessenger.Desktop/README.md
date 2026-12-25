@@ -69,7 +69,10 @@ server screen, the start screen, microphone and camera (Chromium's fake
 ones), text size, right-click menus, the kept identity, the window's size
 and the tray (hide on close, unread badge, second launch). It needs a
 running server this machine trusts (`E2E_SERVER` to point elsewhere); the
-tray checks are skipped on desktops without a tray.
+tray checks are skipped on desktops without a tray. Then `e2e/session.mjs`
+checks, against a stand-in API (`e2e/mock-api.mjs`), that the session
+survives what it should: the server down for a moment, a crash right after
+a refresh - and that it ends when the server ends it.
 
 `npm run spike` starts `spike/echo-server.mjs` on `https://localhost:8443`
 with the installer's certificate (`~/.arcanum/certs`, or pass

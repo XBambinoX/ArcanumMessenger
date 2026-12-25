@@ -24,6 +24,10 @@ public interface IChatClient
     Task ChatMemberRoleChanged(Guid chatId, Guid userId, string role);
     Task ChatMemberAdded(Guid chatId, ChatMemberDto member);
     Task ChatMemberRemoved(Guid chatId, Guid userId);
+    Task ChatAvatarChanged(Guid chatId);
+    // A session of this account was ended from another device: every device
+    // refreshes its own, and the one that was ended finds out it's signed out.
+    Task SessionsChanged();
 }
 
 [Authorize]

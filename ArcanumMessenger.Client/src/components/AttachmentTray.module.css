@@ -1,0 +1,201 @@
+.single,
+.tray {
+    border-radius: 10px;
+    background: rgba(var(--accent-rgb), 0.08);
+    border: 1px solid rgba(var(--accent-rgb), 0.15);
+}
+
+.single {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 10px;
+}
+
+.singleText {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+}
+
+.name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+}
+
+.size {
+    flex-shrink: 0;
+    font-size: 12px;
+    color: rgba(var(--text-muted-rgb), 0.7);
+}
+
+.removeOne {
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    border: none;
+    background: transparent;
+    color: rgba(var(--danger-rgb), 0.8);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+
+.tray {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px 10px 10px;
+}
+
+.header {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    font-size: 13px;
+}
+
+.count {
+    font-weight: 600;
+}
+
+.uploaded {
+    font-size: 12px;
+    color: rgba(var(--accent-light-rgb), 0.85);
+    white-space: nowrap;
+}
+
+.removeAll {
+    margin-left: auto;
+    padding: 2px 6px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: rgba(var(--danger-rgb), 0.85);
+    font-family: inherit;
+    font-size: 12.5px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.removeAll:hover {
+    background: rgba(var(--danger-rgb), 0.1);
+}
+
+/* Two rows of tiles, then it scrolls: the composer stays the same height
+   whether it's 8 files or 800. */
+.grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, 64px);
+    gap: 6px;
+    max-height: calc(64px * 2 + 6px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(var(--accent-rgb), 0.35) transparent;
+}
+
+.tile {
+    position: relative;
+    width: 64px;
+    height: 64px;
+    border-radius: 8px;
+    overflow: hidden;
+    background: rgba(var(--accent-rgb), 0.15);
+    color: rgba(var(--accent-light-rgb), 0.9);
+}
+
+.tileCompact {
+    width: 36px;
+    height: 36px;
+    flex-shrink: 0;
+    border-radius: 6px;
+}
+
+.preview {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.fileFace {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+}
+
+.ext {
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+}
+
+.dim {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(var(--black-rgb), 0.45);
+}
+
+/* A ring that fills as a big file goes up, or spins while there's no
+   telling how far a small one is. */
+.progress {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: conic-gradient(rgb(var(--white-rgb)) var(--progress, 0%), rgba(var(--white-rgb), 0.25) 0);
+    mask: radial-gradient(circle, transparent 7px, #000 7.5px);
+}
+
+.progress[data-indeterminate] {
+    background: conic-gradient(rgb(var(--white-rgb)) 25%, rgba(var(--white-rgb), 0.25) 0);
+    animation: traySpin 0.9s linear infinite;
+}
+
+@keyframes traySpin {
+    to { transform: rotate(360deg); }
+}
+
+.failed {
+    position: absolute;
+    inset: 0;
+    border: none;
+    background: rgba(var(--danger-rgb), 0.55);
+    color: rgb(var(--white-rgb));
+    font-size: 20px;
+    cursor: pointer;
+}
+
+.removeTile {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: rgba(var(--black-rgb), 0.6);
+    color: rgb(var(--white-rgb));
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+
+.removeTile:hover {
+    background: rgba(var(--danger-rgb), 0.85);
+}

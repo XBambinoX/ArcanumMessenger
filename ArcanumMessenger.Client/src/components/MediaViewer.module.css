@@ -1,0 +1,235 @@
+/* Dark in every theme, with white controls: a photo is judged against what
+   surrounds it. */
+.root {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    background: rgba(var(--black-rgb), 0.92);
+    color: rgb(var(--white-rgb));
+    outline: none;
+    user-select: none;
+    animation: viewerIn 0.15s ease-out;
+}
+
+@keyframes viewerIn {
+    from {
+        opacity: 0;
+    }
+}
+
+.stage {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 60px 0;
+    box-sizing: border-box;
+    overflow: hidden;
+}
+
+/* The browser's own panning and pinching would take the gestures over. */
+.gestures {
+    touch-action: none;
+}
+
+/* Never larger than the file itself - zooming in is up to the user. */
+.media {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+}
+
+.fitted {
+    cursor: zoom-in;
+}
+
+.zoomed {
+    cursor: grab;
+}
+
+.gestures:active .zoomed {
+    cursor: grabbing;
+}
+
+.header {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 60px;
+    padding: 8px 12px 8px 20px;
+    box-sizing: border-box;
+    background: linear-gradient(rgba(var(--black-rgb), 0.65), transparent);
+}
+
+.about {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    line-height: 1.35;
+}
+
+.sender {
+    font-size: 14px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.date,
+.counter {
+    font-size: 12.5px;
+    color: rgba(var(--white-rgb), 0.7);
+}
+
+.counter {
+    margin-right: 8px;
+    font-variant-numeric: tabular-nums;
+}
+
+.button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: rgba(var(--black-rgb), 0.35);
+    color: inherit;
+    cursor: pointer;
+    transition: background 0.15s;
+}
+
+.button:hover {
+    background: rgba(var(--white-rgb), 0.18);
+}
+
+.button:focus-visible,
+.retry:focus-visible {
+    outline: 2px solid rgb(var(--white-rgb));
+    outline-offset: 2px;
+}
+
+.disabled {
+    opacity: 0.4;
+    pointer-events: none;
+}
+
+.arrow {
+    position: absolute;
+    top: 50%;
+    z-index: 1;
+    width: 48px;
+    height: 48px;
+    margin-top: -24px;
+}
+
+.previous {
+    left: 14px;
+}
+
+.next {
+    right: 14px;
+}
+
+.caption {
+    position: absolute;
+    left: 50%;
+    bottom: 14px;
+    z-index: 1;
+    max-width: min(680px, calc(100% - 32px));
+    max-height: 25vh;
+    margin: 0;
+    padding: 8px 14px;
+    box-sizing: border-box;
+    transform: translateX(-50%);
+    overflow-y: auto;
+    border-radius: 12px;
+    background: rgba(var(--black-rgb), 0.6);
+    font-size: 14px;
+    line-height: 1.4;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+
+.message {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    padding: 0 24px;
+    font-size: 14px;
+    text-align: center;
+    color: rgba(var(--white-rgb), 0.8);
+}
+
+.message p {
+    margin: 0;
+}
+
+.retry {
+    padding: 8px 16px;
+    border: 1px solid rgba(var(--white-rgb), 0.35);
+    border-radius: 9px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.retry:hover {
+    background: rgba(var(--white-rgb), 0.12);
+}
+
+.spinner {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: 3px solid rgba(var(--white-rgb), 0.25);
+    border-top-color: rgb(var(--white-rgb));
+    animation: viewerSpin 0.8s linear infinite;
+}
+
+@keyframes viewerSpin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (max-width: 640px) {
+    .arrow {
+        width: 40px;
+        height: 40px;
+        margin-top: -20px;
+    }
+
+    .previous {
+        left: 6px;
+    }
+
+    .next {
+        right: 6px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .root {
+        animation: none;
+    }
+
+    .spinner {
+        animation-duration: 2.4s;
+    }
+}

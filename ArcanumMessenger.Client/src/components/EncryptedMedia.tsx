@@ -1,73 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { getChatKey } from "../lib/chatCrypto";
 import { downloadAndDecryptMedia, downloadAndDecryptThumbnail } from "../lib/mediaDownload";
+import { useDecryptedMediaUrl, type DownloadableMedia, type KeyedChat } from "../lib/useDecryptedMedia";
 import styles from "./EncryptedMedia.module.css";
 
-export interface KeyedChat {
-    id: string;
-    wrappedChatKey: string | null;
-}
-
-export interface DownloadableMedia {
-    id: string;
-    sizeBytes: number;
-    mimeType: string;
-}
-
-type DecryptStatus = "idle" | "loading" | "ready" | "error";
-
-// Decrypts a chat media asset into a local object URL, either eagerly on
-// mount (photos/gifs - small enough that there's no reason to wait) or on
-// demand via the returned `start()` (video - only decrypt/download the
-// (possibly huge) file once someone actually asks to watch it).
-function useDecryptedMediaUrl(chat: KeyedChat, media: DownloadableMedia, auto: boolean) {
-    const [url, setUrl] = useState<string | null>(null);
-    const [status, setStatus] = useState<DecryptStatus>("idle");
-    const urlRef = useRef<string | null>(null);
-    const startedRef = useRef(false);
-
-    const start = () => {
-        if (startedRef.current) return;
-        startedRef.current = true;
-        setStatus("loading");
-
-        (async () => {
-            const chatKey = await getChatKey({ id: chat.id, wrappedChatKey: chat.wrappedChatKey });
-            if (!chatKey) {
-                startedRef.current = false;
-                setStatus("error");
-                return;
-            }
-            try {
-                const blob = await downloadAndDecryptMedia(chatKey, chat.id, media);
-                const objectUrl = URL.createObjectURL(blob);
-                urlRef.current = objectUrl;
-                setUrl(objectUrl);
-                setStatus("ready");
-            } catch {
-                // Resetting this (rather than leaving it stuck true) is what
-                // makes calling start() again - e.g. a tap on the failed
-                // placeholder - actually retry instead of silently no-op'ing,
-                // which is the whole point of exposing start() as a retry.
-                startedRef.current = false;
-                setStatus("error");
-            }
-        })();
-    };
-
-    useEffect(() => {
-        if (auto) start();
-        return () => {
-            if (urlRef.current) URL.revokeObjectURL(urlRef.current);
-        };
-        // Only re-run if the underlying asset actually changes - `start`
-        // itself is stable enough for this (re-created each render, but
-        // guarded by startedRef so it's a no-op past the first real call).
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [media.id]);
-
-    return { url, status, start };
-}
+export type { KeyedChat };
 
 // Same shape as useDecryptedMediaUrl but for the (always small, always
 // single-chunk) video thumbnail, which lives at its own endpoint rather
@@ -117,53 +54,6 @@ export function EncryptedThumbnail({ chat, mediaId, className, alt }: EncryptedT
     return <img className={className} src={url} alt={alt} />;
 }
 
-// Opens a full-size view in a new tab using its OWN freshly-decrypted blob
-// URL, deliberately independent from whatever object URL a bubble/tile
-// might already be showing inline. Reusing that one would tie the new
-// tab's content to this component's mount lifecycle - if the bubble
-// unmounts (chat switched, list re-rendered) while the new tab is still
-// loading, its URL.revokeObjectURL cleanup would invalidate the very blob
-// the new tab is trying to open, and the browser reports it as an
-// unsupported/corrupt file even though nothing was actually wrong with the
-// decrypted bytes. This one is intentionally never revoked - it belongs to
-// whatever tab the browser opened, not to this component.
-//
-// A blob: URL opened as a page runs on this app's own origin, and its type
-// is whatever the sender claimed - so only types a browser shows as a
-// passive image/video viewer are opened this way. image/svg+xml above all
-// is a document that can carry script, which would run with full access to
-// this tab (E2EE identity key in sessionStorage included). Anything else
-// just doesn't open; it's still shown inline, where <img>/<video> never run
-// script. The blob is rebuilt with the checked type itself, since a type
-// string the Blob constructor rejects becomes "" - and an untyped page gets
-// content-sniffed, possibly as HTML.
-const PAGE_SAFE_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp", "image/avif", "image/bmp"]);
-
-function pageSafeType(mimeType: string): string | null {
-    const base = mimeType.split(";")[0].trim().toLowerCase();
-    if (PAGE_SAFE_IMAGE_TYPES.has(base) || /^video\/[a-z0-9.+-]+$/.test(base)) return base;
-    return null;
-}
-
-async function openFullSize(chat: KeyedChat, media: DownloadableMedia): Promise<boolean> {
-    const type = pageSafeType(media.mimeType);
-    if (!type) return false;
-
-    try {
-        const chatKey = await getChatKey({ id: chat.id, wrappedChatKey: chat.wrappedChatKey });
-        if (!chatKey) return false;
-        const blob = await downloadAndDecryptMedia(chatKey, chat.id, media);
-        window.open(URL.createObjectURL(new Blob([blob], { type })), "_blank");
-        return true;
-    } catch {
-        // A slow/dropped connection shouldn't surface as an unhandled
-        // rejection - callers that show a "opening..." state (see
-        // EncryptedVideoPlayer's openInNewTab) need this to actually
-        // settle instead of leaving that state stuck forever.
-        return false;
-    }
-}
-
 interface EncryptedImageProps {
     chat: KeyedChat;
     media: DownloadableMedia & { width: number | null; height: number | null };
@@ -178,7 +68,9 @@ interface EncryptedImageProps {
     // and collapses to nothing.
     loadingClassName?: string;
     alt?: string;
-    openOnClick?: boolean;
+    // Called on a click once the file is loaded - the caller opens it in the
+    // MediaViewer.
+    onOpen?: () => void;
 }
 
 // Published as a custom property (see EncryptedVideoPlayer's own copy of
@@ -202,8 +94,8 @@ function handleRetryClick(e: React.MouseEvent, start: () => void) {
     start();
 }
 
-export function EncryptedImage({ chat, media, className, loadingClassName, alt, openOnClick }: EncryptedImageProps) {
-    const { url, status, start } = useDecryptedMediaUrl(chat, media, true);
+export function EncryptedImage({ chat, media, className, loadingClassName, alt, onOpen }: EncryptedImageProps) {
+    const { url, status, start, placeholderRef } = useDecryptedMediaUrl(chat, media, true);
     const ratioVar = useMediaAspectVar(media);
     if (status === "error") {
         return (
@@ -218,7 +110,7 @@ export function EncryptedImage({ chat, media, className, loadingClassName, alt, 
     }
     if (!url) {
         return (
-            <div className={`${className ?? ""} ${loadingClassName ?? ""} ${styles.loading}`} style={ratioVar}>
+            <div ref={placeholderRef} className={`${className ?? ""} ${loadingClassName ?? ""} ${styles.loading}`} style={ratioVar}>
                 <span className={styles.spinner} />
             </div>
         );
@@ -228,7 +120,7 @@ export function EncryptedImage({ chat, media, className, loadingClassName, alt, 
             className={className}
             src={url}
             alt={alt}
-            onClick={openOnClick ? () => openFullSize(chat, media) : undefined}
+            onClick={onOpen}
         />
     );
 }
@@ -236,8 +128,8 @@ export function EncryptedImage({ chat, media, className, loadingClassName, alt, 
 // For real animated GIF files sent as (or converted to) a video-mime asset -
 // same eager-decrypt treatment as a photo, just rendered as a looping,
 // controls-less <video> instead of an <img>.
-export function EncryptedGifVideo({ chat, media, className, loadingClassName, openOnClick }: EncryptedImageProps) {
-    const { url, status, start } = useDecryptedMediaUrl(chat, media, true);
+export function EncryptedGifVideo({ chat, media, className, loadingClassName, onOpen }: EncryptedImageProps) {
+    const { url, status, start, placeholderRef } = useDecryptedMediaUrl(chat, media, true);
     const ratioVar = useMediaAspectVar(media);
     if (status === "error") {
         return (
@@ -252,7 +144,7 @@ export function EncryptedGifVideo({ chat, media, className, loadingClassName, op
     }
     if (!url) {
         return (
-            <div className={`${className ?? ""} ${loadingClassName ?? ""} ${styles.loading}`} style={ratioVar}>
+            <div ref={placeholderRef} className={`${className ?? ""} ${loadingClassName ?? ""} ${styles.loading}`} style={ratioVar}>
                 <span className={styles.spinner} />
             </div>
         );
@@ -264,7 +156,7 @@ export function EncryptedGifVideo({ chat, media, className, loadingClassName, op
             loop
             muted
             playsInline
-            onClick={openOnClick ? () => openFullSize(chat, media) : undefined}
+            onClick={onOpen}
         >
             <source src={url} type={media.mimeType} />
         </video>
@@ -278,10 +170,10 @@ interface EncryptedVideoPlayerProps {
     placeholderClassName?: string;
     playIconClassName?: string;
     spinnerClassName?: string;
-    // A small grid tile is too cramped a place to actually watch a video -
-    // this opens it in a new tab (same as a photo's openOnClick) instead of
+    // A small tile is too cramped a place to actually watch a video - with
+    // this a click calls it (the caller opens the MediaViewer) instead of
     // decrypting inline and handing off to <video controls> in place.
-    openInNewTab?: boolean;
+    onOpen?: () => void;
     // Video notes are MediaRecorder output, which (like the Infinity-
     // duration quirk elsewhere in this file) doesn't expose its real
     // dimensions/aspect ratio upfront the way a normally-authored video
@@ -302,7 +194,7 @@ interface EncryptedVideoPlayerProps {
 // <video controls> - seeking from there on is local, no further
 // network/decryption involved.
 export function EncryptedVideoPlayer({
-    chat, media, className, placeholderClassName, playIconClassName, spinnerClassName, openInNewTab, preWarmMetadata,
+    chat, media, className, placeholderClassName, playIconClassName, spinnerClassName, onOpen, preWarmMetadata,
 }: EncryptedVideoPlayerProps) {
     const { url, status, start } = useDecryptedMediaUrl(chat, media, false);
     const thumbnailUrl = useDecryptedThumbnailUrl(chat, media.id, media.hasThumbnail);
@@ -343,19 +235,6 @@ export function EncryptedVideoPlayer({
         };
     }, [url]);
 
-    // openInNewTab bypasses useDecryptedMediaUrl's own status entirely (see
-    // the click handler below), so on a slow connection there was no
-    // feedback at all between the click and the new tab actually opening -
-    // it just looked like the click did nothing. This is that feedback.
-    const [opening, setOpening] = useState(false);
-    const handleClick = () => {
-        if (!openInNewTab) {
-            start();
-            return;
-        }
-        setOpening(true);
-        openFullSize(chat, media).finally(() => setOpening(false));
-    };
     // Published as a custom property rather than a plain inline
     // `aspect-ratio` so each caller's own CSS decides whether to use it:
     // a chat bubble wants the video's real shape reserved up front (or the
@@ -386,12 +265,12 @@ export function EncryptedVideoPlayer({
                 ...ratioVar,
                 ...(thumbnailUrl ? { backgroundImage: `url(${thumbnailUrl})` } : {}),
             }}
-            onClick={handleClick}
+            onClick={onOpen ?? start}
         >
-            {opening || (status === "loading" && !openInNewTab) ? (
+            {status === "loading" ? (
                 <span className={spinnerClassName} />
             ) : (
-                <span className={playIconClassName}>{status === "error" && !openInNewTab ? "!" : "▶"}</span>
+                <span className={playIconClassName}>{status === "error" ? "!" : "▶"}</span>
             )}
         </div>
     );

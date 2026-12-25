@@ -21,7 +21,7 @@
     "spike": "npm run build && electron spike/run.mjs",
     "icons": "sh build/make-icons.sh",
     "test:packages": "sh scripts/test-packages.sh",
-    "e2e": "npm run build && node e2e/run.mjs"
+    "e2e": "npm run build && node e2e/run.mjs && node e2e/session.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

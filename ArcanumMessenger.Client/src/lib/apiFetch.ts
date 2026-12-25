@@ -22,13 +22,17 @@ let refreshPromise: Promise<Response> | null = null;
 // single-use refresh-token cookie can never both fire a real request.
 // Whichever caller's request actually reaches the network decides the
 // outcome for everyone waiting on it.
+//
+// Only a 401 means the session is over. Anything else - a 502 from the
+// proxy while the server restarts, a 500, no answer at all - says nothing
+// about it, and the next refresh simply tries again.
 export async function refreshOnce(): Promise<Response> {
     if (!refreshPromise) {
         refreshPromise = fetch("/api/auth/refresh", {
             method: "POST",
             credentials: "include",
         }).then((res) => {
-            if (!res.ok) notifySessionExpired();
+            if (res.status === 401) notifySessionExpired();
             return res;
         }).finally(() => {
             refreshPromise = null;
@@ -38,7 +42,7 @@ export async function refreshOnce(): Promise<Response> {
     return refreshPromise;
 }
 
-interface ServerErrorDetails {
+export interface ServerErrorDetails {
     status: number;
     path: string;
     message: string;
@@ -54,7 +58,7 @@ const skipRefresh = [
 
 export async function apiFetch(
     path: string,
-    init?: RequestInit,
+    init?: RequestInit & { quiet?: boolean },
     _isRetry = false,
 ): Promise<Response> {
     let res: Response;
@@ -77,7 +81,7 @@ export async function apiFetch(
             throw networkErr;
         }
 
-        reportServerError({
+        if (!init?.quiet) reportServerError({
             status: 0,
             path,
             message: "Could not reach the server",
@@ -103,7 +107,7 @@ export async function apiFetch(
             if (body?.message) message = body.message;
         } catch { }
 
-        reportServerError({
+        if (!init?.quiet) reportServerError({
             status: res.status,
             path,
             message,
@@ -117,6 +121,11 @@ export async function apiFetch(
 }
 
 function reportServerError(details: ServerErrorDetails) {
-    sessionStorage.setItem("lastServerError", JSON.stringify(details));
+    rememberServerError(details);
     navigateTo("/error", { replace: false });
+}
+
+// What ErrorPage shows.
+export function rememberServerError(details: ServerErrorDetails) {
+    sessionStorage.setItem("lastServerError", JSON.stringify(details));
 }

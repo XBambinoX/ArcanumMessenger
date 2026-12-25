@@ -34,6 +34,10 @@ export interface ChatWindowTranslation {
     flipCameraAria: string;
     sendAsGif: string;
     removeAttachmentAria: string;
+    attachmentCount: (count: number) => string;
+    attachmentsUploaded: (done: number, total: number) => string;
+    removeAllAttachments: string;
+    retryUploadAria: string;
     attachFileAria: string;
     savedGifsAria: string;
     emojiAria: string;
@@ -43,6 +47,17 @@ export interface ChatWindowTranslation {
     saveToGifs: string;
     saveAs: string;
     deleteMessage: string;
+}
+
+export interface MediaViewerTranslation {
+    title: string;
+    close: string;
+    save: string;
+    previous: string;
+    next: string;
+    failed: string;
+    retry: string;
+    unsupported: string;
 }
 
 export interface GifPickerTranslation {
@@ -75,6 +90,39 @@ export interface EmojiPickerTranslation {
     closeAria: string;
     categories: EmojiCategoryLabels;
 }
+
+export const MEDIA_VIEWER_TRANSLATIONS: Record<Language, MediaViewerTranslation> = {
+    en: {
+        title: "Photos and videos",
+        close: "Close",
+        save: "Save",
+        previous: "Previous",
+        next: "Next",
+        failed: "Couldn't load this file",
+        retry: "Try again",
+        unsupported: "This format can't be shown here - save the file to open it",
+    },
+    uk: {
+        title: "Фото й відео",
+        close: "Закрити",
+        save: "Зберегти",
+        previous: "Попереднє",
+        next: "Наступне",
+        failed: "Не вдалося завантажити файл",
+        retry: "Спробувати ще раз",
+        unsupported: "Цей формат не можна показати тут – збережіть файл, щоб відкрити його",
+    },
+    de: {
+        title: "Fotos und Videos",
+        close: "Schließen",
+        save: "Speichern",
+        previous: "Vorheriges",
+        next: "Nächstes",
+        failed: "Die Datei konnte nicht geladen werden",
+        retry: "Erneut versuchen",
+        unsupported: "Dieses Format kann hier nicht angezeigt werden – speichere die Datei, um sie zu öffnen",
+    },
+};
 
 export const GIF_PICKER_TRANSLATIONS: Record<Language, GifPickerTranslation> = {
     en: {
@@ -166,6 +214,15 @@ export const EMOJI_PICKER_TRANSLATIONS: Record<Language, EmojiPickerTranslation>
     },
 };
 
+// 1 файл, 2 файли, 5 файлів, 21 файл, 12 файлів.
+function ukFiles(count: number): string {
+    const mod10 = count % 10;
+    const mod100 = count % 100;
+    if (mod10 === 1 && mod100 !== 11) return "файл";
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return "файли";
+    return "файлів";
+}
+
 export const CHAT_WINDOW_TRANSLATIONS: Record<Language, ChatWindowTranslation> = {
     en: {
         groupChatSubtitle: "group chat",
@@ -199,6 +256,10 @@ export const CHAT_WINDOW_TRANSLATIONS: Record<Language, ChatWindowTranslation> =
         flipCameraAria: "Flip camera",
         sendAsGif: "Send as GIF",
         removeAttachmentAria: "Remove attachment",
+        attachmentCount: (count) => `${count} ${count === 1 ? "file" : "files"}`,
+        attachmentsUploaded: (done, total) => `${done} of ${total} uploaded`,
+        removeAllAttachments: "Remove all",
+        retryUploadAria: "Try again",
         attachFileAria: "Attach file",
         savedGifsAria: "Saved GIFs",
         emojiAria: "Emoji",
@@ -241,6 +302,10 @@ export const CHAT_WINDOW_TRANSLATIONS: Record<Language, ChatWindowTranslation> =
         flipCameraAria: "Перемкнути камеру",
         sendAsGif: "Надіслати як GIF",
         removeAttachmentAria: "Видалити вкладення",
+        attachmentCount: (count) => `${count} ${ukFiles(count)}`,
+        attachmentsUploaded: (done, total) => `Завантажено ${done} з ${total}`,
+        removeAllAttachments: "Прибрати всі",
+        retryUploadAria: "Спробувати ще раз",
         attachFileAria: "Прикріпити файл",
         savedGifsAria: "Збережені GIF",
         emojiAria: "Емодзі",
@@ -283,6 +348,10 @@ export const CHAT_WINDOW_TRANSLATIONS: Record<Language, ChatWindowTranslation> =
         flipCameraAria: "Kamera wechseln",
         sendAsGif: "Als GIF senden",
         removeAttachmentAria: "Anhang entfernen",
+        attachmentCount: (count) => `${count} ${count === 1 ? "Datei" : "Dateien"}`,
+        attachmentsUploaded: (done, total) => `${done} von ${total} hochgeladen`,
+        removeAllAttachments: "Alle entfernen",
+        retryUploadAria: "Erneut versuchen",
         attachFileAria: "Datei anhängen",
         savedGifsAria: "Gespeicherte GIFs",
         emojiAria: "Emoji",

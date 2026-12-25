@@ -119,6 +119,7 @@ export async function getPresenceBulk(userIds: string[]): Promise<BulkPresenceIt
 
     const res = await apiFetch("/api/users/presence/bulk", {
         method: "POST",
+        quiet: true,
         body: JSON.stringify({ userIds }),
     });
 

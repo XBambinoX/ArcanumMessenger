@@ -29,6 +29,8 @@ import ExportChatModal from "./ExportChatModal";
 interface ChatInfoPanelProps {
     chat: ChatSummary;
     connection: HubConnection | null;
+    // Goes up each time the live connection comes back.
+    liveCount: number;
     onClose: () => void;
     onChatRemoved: (chatId: string) => void;
     chatAvatarNonce: number;
@@ -61,7 +63,7 @@ function sortMembers(members: ChatMemberInfo[]): ChatMemberInfo[] {
 }
 
 export default function ChatInfoPanel({
-    chat, connection, onClose, onChatRemoved, chatAvatarNonce, onChatAvatarChanged,
+    chat, connection, liveCount, onClose, onChatRemoved, chatAvatarNonce, onChatAvatarChanged,
     onJumpToMessage, onDeleteMessage,
 }: ChatInfoPanelProps) {
     const language = useLanguage();
@@ -127,7 +129,9 @@ export default function ChatInfoPanel({
         if (chat.type !== "group") return;
 
         let cancelled = false;
-        getChatMembers(chat.id).then(async (data) => {
+        // Quiet once there's a list on screen: then it's a reload after the
+        // connection came back.
+        getChatMembers(chat.id, members.length > 0).then(async (data) => {
             if (cancelled || !data) return;
             setDescription(data.description ? await decryptText(chat, data.description) : data.description);
             setMembers(data.members);
@@ -140,13 +144,13 @@ export default function ChatInfoPanel({
                     for (const item of items) next[item.userId] = { isOnline: item.isOnline, lastSeen: item.lastSeen };
                     return next;
                 });
-            });
-        });
+            }).catch(() => {});
+        }).catch(() => {});
 
         return () => {
             cancelled = true;
         };
-    }, [chat.id, chat.type]);
+    }, [chat.id, chat.type, liveCount]);
 
     useEffect(() => {
         if (chat.type !== "group" || !connection) return;

@@ -1,15 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { HubConnection } from "@microsoft/signalr";
 import type { ChatMessage, ChatReadState, ChatSummary, MediaAsset, MessageReaction, SavedGifEntry, User } from "../types/messenger";
 import { getMessageHistory, sendMessage, deleteMessage, editMessage, forwardMessages, addReaction, removeReaction, type ForwardItem } from "../api/messages";
 import { getUser, getUserAvatarUrl } from "../api/users";
 import { getChats, getChatAvatarUrl } from "../api/chats";
-import { uploadMedia, uploadMediaThumbnail, deleteMedia, getSavedGifs, saveGif, unsaveGif } from "../api/media";
-import { EncryptedImage, EncryptedGifVideo, EncryptedVideoPlayer, EncryptedAudioPlayer, EncryptedThumbnail, downloadMediaToDisk } from "./EncryptedMedia";
+import { uploadMedia, getSavedGifs, saveGif, unsaveGif } from "../api/media";
+import { EncryptedImage, EncryptedGifVideo, EncryptedVideoPlayer, EncryptedAudioPlayer, downloadMediaToDisk } from "./EncryptedMedia";
+import AttachmentTray from "./AttachmentTray";
+import AlbumGrid from "./AlbumGrid";
+// The album tiles' own content (EncryptedImage, EncryptedVideoPlayer).
+import albumTileStyles from "./AlbumGrid.module.css";
 import { uploadMediaChunked, abortChunkedUpload, clearChunkedUploadResumeState, CHUNK_THRESHOLD } from "../api/chunkedUpload";
 import { formatMessageTime, formatChatTime } from "../lib/time";
 import { formatFileSize } from "../lib/fileSize";
-import { extractVideoFirstFrame } from "../lib/mediaMetadata";
+import { useAttachments } from "../lib/useAttachments";
 import { reencryptMediaAcrossChats } from "../lib/mediaReencrypt";
 import { encryptOutgoing, decryptIncoming, decryptIncomingList, getChatKey } from "../lib/chatCrypto";
 import { selfHealChatKeys } from "../lib/chatKeySelfHeal";
@@ -23,6 +27,8 @@ import StickerPicker from "./StickerPicker";
 import VoiceRecorderButton from "./VoiceRecorderButton";
 import ForwardPanel from "./ForwardPanel";
 import AvatarImage from "./AvatarImage";
+import MediaViewer, { type MediaViewerItem } from "./MediaViewer";
+import { isViewable, loadChatMediaPage } from "../lib/chatMedia";
 import MessageContextMenu, { type MessageContextMenuItem } from "./MessageContextMenu";
 import SwipeToReply from "./SwipeToReply";
 import styles from "./ChatWindow.module.css";
@@ -48,6 +54,22 @@ function appendUnique(prev: ChatMessage[], toAdd: ChatMessage[]): ChatMessage[] 
     const existingIds = new Set(prev.map((m) => m.id));
     const unique = toAdd.filter((m) => !existingIds.has(m.id));
     return unique.length > 0 ? [...prev, ...unique] : prev;
+}
+
+// Puts the newest page of history, loaded again after the connection was
+// down, over what's on screen. That page is right about everything it spans,
+// deletions included; older messages the user scrolled up to stay, unless so
+// much was missed that a gap would be left between them and the page.
+function mergeLatest(prev: ChatMessage[], page: ChatMessage[]): { messages: ChatMessage[]; keptOlder: boolean } {
+    if (page.length === 0) return { messages: [], keptOlder: false };
+
+    const time = (m: ChatMessage) => new Date(m.createdAt).getTime();
+    const pageIds = new Set(page.map((m) => m.id));
+    const rest = prev.filter((m) => !pageIds.has(m.id));
+    const older = rest.length < prev.length ? rest.filter((m) => time(m) < time(page[0])) : [];
+    // Arrived live while the page was loading.
+    const newer = rest.filter((m) => time(m) > time(page[page.length - 1]));
+    return { messages: [...older, ...page, ...newer], keptOlder: older.length > 0 };
 }
 
 // A reply/quote preview has no room for the full bubble, and a captionless
@@ -94,6 +116,8 @@ function MessageStatusIcon({ read }: { read: boolean }) {
 interface ChatWindowProps {
     chat: ChatSummary;
     connection: HubConnection | null;
+    // Goes up each time the live connection comes back.
+    liveCount: number;
     onStartChat: (chat: ChatSummary) => void;
     onChatRemoved: (chatId: string) => void;
     presence?: { isOnline: boolean; lastSeen: string | null };
@@ -111,6 +135,25 @@ const MAX_COMPOSE_HEIGHT = 120;
 // most people already know what this row means without an explanation.
 const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
+// Photos and videos sent together go out as albums of at most this many -
+// the server's own cap (MessageService.MaxAlbumSize).
+const MAX_ALBUM_SIZE = 10;
+
+function isAlbumKind(message: ChatMessage): boolean {
+    return message.type === "image" || message.type === "video";
+}
+
+// The run of messages from index i that make one album: same album id,
+// same sender, photos and videos only.
+function albumRun(messages: ChatMessage[], i: number): ChatMessage[] {
+    const first = messages[i];
+    if (!first.albumId || !isAlbumKind(first)) return [first];
+    let end = i + 1;
+    while (end < messages.length && messages[end].albumId === first.albumId
+        && messages[end].senderId === first.senderId && isAlbumKind(messages[end])) end++;
+    return messages.slice(i, end);
+}
+
 function dayLabel(iso: string, common: AppCommonTranslation): string {
     const date = new Date(iso);
     const today = new Date();
@@ -125,7 +168,7 @@ function dayLabel(iso: string, common: AppCommonTranslation): string {
 }
 
 export default function ChatWindow({
-    chat, connection, onStartChat, onChatRemoved, presence, chatAvatarNonce, onChatAvatarChanged, onBack,
+    chat, connection, liveCount, onStartChat, onChatRemoved, presence, chatAvatarNonce, onChatAvatarChanged, onBack,
 }: ChatWindowProps) {
     const language = useLanguage();
     const isMobile = useIsMobile();
@@ -138,7 +181,11 @@ export default function ChatWindow({
     const [draft, setDraft] = useState("");
     const [userInfo, setUserInfo] = useState<{ userId: string; user: User } | null>(null);
     const [chatInfoOpen, setChatInfoOpen] = useState(false);
-    const [pendingMedia, setPendingMedia] = useState<MediaAsset | null>(null);
+    const {
+        attachments, add: addAttachments, remove: removeAttachment, removeAll: removeAllAttachments,
+        retry: retryAttachment, take: takeAttachments,
+    } = useAttachments({ id: chat.id, wrappedChatKey: chat.wrappedChatKey });
+    const attachmentsUploading = attachments.some((a) => a.status !== "ready");
     const [sendAsGif, setSendAsGif] = useState(false);
     const [uploadingFile, setUploadingFile] = useState(false);
     const [uploadProgress, setUploadProgress] = useState<{ loaded: number; total: number } | null>(null);
@@ -156,6 +203,12 @@ export default function ChatWindow({
     const [pendingGifSends, setPendingGifSends] = useState<{ tempId: string; media: MediaAsset }[]>([]);
     const [contextMenu, setContextMenu] = useState<{ message: ChatMessage; x: number; y: number } | null>(null);
     const [reactionPicker, setReactionPicker] = useState<{ messageId: string; x: number; y: number; placement: "up" | "down" } | null>(null);
+    // The message whose photo or video is open full-window.
+    const [viewerId, setViewerId] = useState<string | null>(null);
+    // Photos and videos from before the loaded part of the chat, fetched as
+    // the viewer gets to them. null: closed, nothing fetched yet.
+    const [viewerOlder, setViewerOlder] = useState<{ items: MediaViewerItem[]; hasMore: boolean } | null>(null);
+    const viewerLoadingRef = useRef(false);
     const [replyTarget, setReplyTarget] = useState<ChatMessage | null>(null);
     const [editTarget, setEditTarget] = useState<ChatMessage | null>(null);
     const [selectMode, setSelectMode] = useState(false);
@@ -175,8 +228,7 @@ export default function ChatWindow({
     const [animatingIds, setAnimatingIds] = useState<Set<string>>(new Set());
     const [highlightedIds, setHighlightedIds] = useState<Set<string>>(new Set());
 
-
-    const [, forceTick] = useState(0);
+    const [, setToday] = useState(() => new Date().toDateString());
 
     const markAnimated = (id: string) => {
         setAnimatingIds((prev) => new Set(prev).add(id));
@@ -235,10 +287,7 @@ export default function ChatWindow({
     };
 
     useEffect(() => {
-        const interval = window.setInterval(() => {
-            forceTick((n) => n + 1);
-        }, 100);
-
+        const interval = window.setInterval(() => setToday(new Date().toDateString()), 60_000);
         return () => window.clearInterval(interval);
     }, []);
 
@@ -258,11 +307,6 @@ export default function ChatWindow({
         });
     }, []);
 
-    const pendingMediaRef = useRef<MediaAsset | null>(null);
-    useEffect(() => {
-        pendingMediaRef.current = pendingMedia;
-    }, [pendingMedia]);
-
     useEffect(() => {
         return () => {
             uploadAbortRef.current?.abort();
@@ -270,7 +314,6 @@ export default function ChatWindow({
                 abortChunkedUpload(uploadSessionIdRef.current);
                 if (uploadFileRef.current) clearChunkedUploadResumeState(uploadFileRef.current);
             }
-            if (pendingMediaRef.current) deleteMedia(pendingMediaRef.current.id);
         };
     }, []);
 
@@ -333,6 +376,35 @@ export default function ChatWindow({
         // provisioning it after the chat was first opened with none) so
         // already-loaded ciphertext gets a chance to decrypt properly.
     }, [chat.id, chat.wrappedChatKey]);
+
+    // Messages, edits and deletions sent while the connection was down never
+    // arrive on their own.
+    const loadedLiveCountRef = useRef(liveCount);
+    const messageListRef = useRef(messages);
+    useEffect(() => {
+        messageListRef.current = messages;
+    }, [messages]);
+    useEffect(() => {
+        if (loadedLiveCountRef.current === liveCount) return;
+        loadedLiveCountRef.current = liveCount;
+
+        let cancelled = false;
+        (async () => {
+            const history = await getMessageHistory(chat.id, undefined, true);
+            const page = await decryptIncomingList({ id: chat.id, wrappedChatKey: chat.wrappedChatKey }, history.messages);
+            if (cancelled) return;
+            const merged = mergeLatest(messageListRef.current, page);
+            setMessages(merged.messages);
+            if (!merged.keptOlder) setHasMore(history.hasMore);
+            setReadStates(history.readStates);
+        })().catch(() => {
+            // Offline again: the next time it comes back loads this.
+        });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [liveCount, chat.id, chat.wrappedChatKey]);
 
     // Best-effort, fire-and-forget: whenever this chat is opened, fix
     // whatever missing chat-key state this client happens to be able to
@@ -462,23 +534,42 @@ export default function ChatWindow({
             return;
         }
 
-        if (isBlankDraft(content) && !pendingMedia) return;
+        if (attachmentsUploading) return;
+        if (isBlankDraft(content) && attachments.length === 0) return;
 
         // An empty caption needs no key at all - only real content does.
         const encrypted = content ? await encryptOutgoing(chat, content) : "";
         if (encrypted === null) return;
 
         setDraft("");
-        const media = pendingMedia;
-        const asGif = sendAsGif;
+        const media = takeAttachments();
+        const asGif = sendAsGif && media.length === 1;
         const replyToId = replyTarget?.id ?? null;
-        setPendingMedia(null);
         setSendAsGif(false);
         setReplyTarget(null);
-        const sent = await sendMessage(chat.id, encrypted, media?.id, asGif, replyToId);
-        if (sent) {
-            setMessages((prev) => appendUnique(prev, [{ ...sent, content }]));
-            markAnimated(sent.id);
+
+        // Photos and videos first, in albums of up to MAX_ALBUM_SIZE, then
+        // any other files one by one. The caption and the reply go with the
+        // first message, which puts the caption under the first album.
+        const visual = asGif ? [] : media.filter((m) => m.kind === "image" || m.kind === "video");
+        const plan: { media: MediaAsset | null; albumId: string | null }[] = [];
+        for (let i = 0; i < visual.length; i += MAX_ALBUM_SIZE) {
+            const album = visual.slice(i, i + MAX_ALBUM_SIZE);
+            const albumId = album.length > 1 ? crypto.randomUUID() : null;
+            for (const m of album) plan.push({ media: m, albumId });
+        }
+        for (const m of media) if (!visual.includes(m)) plan.push({ media: m, albumId: null });
+        if (plan.length === 0) plan.push({ media: null, albumId: null });
+
+        for (const [i, step] of plan.entries()) {
+            const first = i === 0;
+            const sent = await sendMessage(
+                chat.id, first ? encrypted : "", step.media?.id, first && asGif, first ? replyToId : null, false, step.albumId,
+            );
+            if (sent) {
+                setMessages((prev) => appendUnique(prev, [{ ...sent, content: first ? content : "" }]));
+                markAnimated(sent.id);
+            }
         }
     };
 
@@ -525,61 +616,24 @@ export default function ChatWindow({
         return true;
     };
 
-    const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
+    const handleFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const files = Array.from(e.target.files ?? []);
         e.target.value = "";
-        if (!file) return;
-
-        const chatKey = await getChatKey({ id: chat.id, wrappedChatKey: chat.wrappedChatKey });
-        if (!chatKey) return; // no usable chat key yet - nothing safe to encrypt with
-
-        const controller = new AbortController();
-        uploadAbortRef.current = controller;
-        uploadFileRef.current = file;
-        uploadSessionIdRef.current = null;
-
-        try {
-            let media: MediaAsset | null;
-            if (file.size >= CHUNK_THRESHOLD) {
-                setUploadProgress({ loaded: 0, total: file.size });
-                media = await uploadMediaChunked(
-                    file,
-                    chatKey,
-                    chat.id,
-                    (loaded, total) => setUploadProgress({ loaded, total }),
-                    controller.signal,
-                    (sessionId) => { uploadSessionIdRef.current = sessionId; },
-                );
-            } else {
-                setUploadingFile(true);
-                media = await uploadMedia(file, chatKey, chat.id, controller.signal);
-            }
-
-            if (media) {
-                setPendingMedia(media);
-
-                if (file.type.startsWith("video/")) {
-                    const frame = await extractVideoFirstFrame(file);
-                    if (frame) {
-                        const ok = await uploadMediaThumbnail(media.id, frame, chatKey, chat.id);
-                        if (ok) setPendingMedia({ ...media, hasThumbnail: true });
-                    }
-                }
-            }
-            setSendAsGif(false);
-        } catch (err) {
-            // A deliberate cancel (handleCancelUpload) - already cleaned up there.
-            if (!(err instanceof DOMException && err.name === "AbortError")) throw err;
-        } finally {
-            setUploadingFile(false);
-            setUploadProgress(null);
-            uploadAbortRef.current = null;
-            uploadFileRef.current = null;
-            uploadSessionIdRef.current = null;
-        }
+        if (files.length > 0) addAttachments(files);
     };
 
-    // Voice messages skip the pendingMedia review step entirely - stopping
+    // An image pasted into the draft - a screenshot, or one copied from a
+    // page or an image viewer - is attached like a picked file. Text on the
+    // clipboard wins: copied spreadsheet cells or document text often carry
+    // a picture of themselves too. Editing has no attachments.
+    const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+        const files = Array.from(e.clipboardData.files);
+        if (files.length === 0 || e.clipboardData.getData("text/plain") !== "") return;
+        e.preventDefault();
+        if (!editTarget) addAttachments(files);
+    };
+
+    // Voice messages skip the attachment review step entirely - stopping
     // the recording is the send action, same as Telegram/WhatsApp.
     const handleVoiceRecorded = async (file: File, durationSeconds: number) => {
         const chatKey = await getChatKey({ id: chat.id, wrappedChatKey: chat.wrappedChatKey });
@@ -686,13 +740,6 @@ export default function ChatWindow({
         }
     };
 
-    const handleRemovePendingMedia = () => {
-        const media = pendingMedia;
-        setPendingMedia(null);
-        setSendAsGif(false);
-        if (media) deleteMedia(media.id);
-    };
-
     const handleSendGif = async (entry: SavedGifEntry) => {
         if (!savedChat) return;
         const replyToId = replyTarget?.id ?? null;
@@ -791,6 +838,17 @@ export default function ChatWindow({
             const next = new Set(prev);
             if (next.has(messageId)) next.delete(messageId);
             else next.add(messageId);
+            return next;
+        });
+    };
+
+    const setSelectedMany = (messageIds: string[], selected: boolean) => {
+        setSelectedIds((prev) => {
+            const next = new Set(prev);
+            for (const id of messageIds) {
+                if (selected) next.add(id);
+                else next.delete(id);
+            }
             return next;
         });
     };
@@ -905,7 +963,6 @@ export default function ChatWindow({
                     setEditTarget(message);
                     setDraft(message.content);
                     setReplyTarget(null);
-                    handleRemovePendingMedia();
                 },
             });
         }
@@ -920,6 +977,49 @@ export default function ChatWindow({
     const findMessage = (id: string | null) =>
         id ? messages.find((m) => m.id === id) : undefined;
 
+    const closeViewer = useCallback(() => {
+        setViewerId(null);
+        setViewerOlder(null);
+    }, []);
+
+    // What the viewer steps through: the chat's photos and videos. A gif is
+    // more of a sticker - it opens alone, and isn't among them.
+    const viewed = findMessage(viewerId);
+    const viewerItems: MediaViewerItem[] = !viewerId ? [] : [
+        // Scrolling up may have loaded some of them into the chat since.
+        ...(viewerOlder?.items ?? []).filter((item) => !findMessage(item.id)),
+        ...(viewed?.type === "gif" ? [viewed] : messages.filter(isAlbumKind)).flatMap((m) => m.media
+            ? [{ id: m.id, media: m.media, createdAt: m.createdAt, senderName: m.senderName, caption: m.content }]
+            : []),
+    ];
+
+    // Straight from the chat's media list, not through loadMore: a photo may
+    // be thousands of text messages away from the next one.
+    const loadOlderMedia = async () => {
+        if (viewerLoadingRef.current || viewed?.type === "gif" || messages.length === 0) return;
+        if (viewerOlder ? !viewerOlder.hasMore : !hasMore) return;
+
+        viewerLoadingRef.current = true;
+        try {
+            const found: MediaViewerItem[] = [];
+            let before = viewerOlder?.items[0]?.id ?? messages[0].id;
+            let more = true;
+            while (more && found.length === 0) {
+                const page = await loadChatMediaPage({ id: chat.id, wrappedChatKey: chat.wrappedChatKey }, before, "media");
+                for (const { messageId, createdAt, media } of page.items) {
+                    if (isViewable(media)) found.unshift({ id: messageId, createdAt, media });
+                }
+                more = page.hasMore && page.items.length > 0;
+                before = page.items.at(-1)?.messageId ?? before;
+            }
+            setViewerOlder((prev) => ({ items: [...found, ...(prev?.items ?? [])], hasMore: more }));
+        } catch {
+            // The next step back asks again.
+        } finally {
+            viewerLoadingRef.current = false;
+        }
+    };
+
     const handleAvatarClick = async () => {
         if (chat.type !== "direct" || !chat.otherUserId) return;
         const userId = chat.otherUserId;
@@ -930,6 +1030,149 @@ export default function ChatWindow({
     const handleForwardedSenderClick = async (userId: string) => {
         const user = await getUser(userId);
         if (user) setUserInfo({ userId, user });
+    };
+
+    // Photos and videos sent together: one bubble with a grid. Each tile is
+    // still its own message - right-click one to reply to, forward, react
+    // to or delete just that one - while the caption, reactions and time
+    // underneath are the album's.
+    const renderAlbum = (album: ChatMessage[], showDay: boolean) => {
+        const first = album[0];
+        const last = album[album.length - 1];
+        const captioned = album.find((m) => m.content) ?? null;
+        const bare = !captioned;
+        const replyTo = findMessage(first.replyToId);
+        const ids = album.map((m) => m.id);
+        const allSelected = ids.every((id) => selectedIds.has(id));
+        // Each emoji once for the whole album; removing takes one of your
+        // own off whichever photo has it.
+        const reactions = new Map<string, { count: number; mine: string[] }>();
+        for (const m of album) {
+            for (const r of m.reactions) {
+                const entry = reactions.get(r.emoji) ?? { count: 0, mine: [] };
+                entry.count += r.count;
+                if (r.reactedByMe) entry.mine.push(m.id);
+                reactions.set(r.emoji, entry);
+            }
+        }
+        const time = (
+            <>
+                {formatMessageTime(last.createdAt)}
+                {last.isOwn && chat.type !== "saved" && <MessageStatusIcon read={isMessageRead(last, readStates)} />}
+            </>
+        );
+        const keyedChat = { id: chat.id, wrappedChatKey: chat.wrappedChatKey };
+        // The grid reaches the bubble's edges at the top, like a single
+        // photo with a caption - unless a name or a quote sits above it.
+        const bleedTop = captioned && !replyTo && !(chat.type === "group" && !first.isOwn);
+
+        return (
+            <div key={first.id}>
+                {showDay && (
+                    <div className={styles.daySeparator}>
+                        <span>{dayLabel(first.createdAt, common)}</span>
+                    </div>
+                )}
+                <SwipeToReply
+                    disabled={!isMobile || selectMode}
+                    reverse={first.isOwn}
+                    onReply={() => {
+                        setReplyTarget(first);
+                        setEditTarget(null);
+                    }}
+                >
+                    <div
+                        className={`${styles.bubbleRow} ${first.isOwn ? styles.own : ""} ${
+                            animatingIds.has(first.id) ? styles.bubbleEnter : ""
+                        } ${ids.some((id) => highlightedIds.has(id)) ? styles.bubbleHighlight : ""}`}
+                    >
+                        {selectMode && (
+                            <span
+                                className={`${styles.selectCheckbox} ${allSelected ? styles.selectCheckboxChecked : ""}`}
+                                onClick={() => setSelectedMany(ids, !allSelected)}
+                            />
+                        )}
+                        <div
+                            className={`${styles.bubble} ${bare ? styles.bubbleBare : ""}`}
+                            onContextMenu={(e) => handleContextMenu(e, captioned ?? first)}
+                        >
+                            {selectMode && (
+                                <div className={styles.selectOverlay} onClick={() => setSelectedMany(ids, !allSelected)} />
+                            )}
+                            {chat.type === "group" && !first.isOwn && (
+                                <span className={styles.sender}>{first.senderName}</span>
+                            )}
+                            {replyTo && (
+                                <div className={styles.replyQuote} onClick={() => handleJumpToMessage(replyTo.id)}>
+                                    <span className={styles.replySender}>{replyTo.senderName}</span>
+                                    <span className={styles.replyText}>{replySnippet(replyTo, common)}</span>
+                                </div>
+                            )}
+                            <div className={`${styles.mediaWrap} ${bleedTop ? styles.mediaBleedTop : ""}`}>
+                                <AlbumGrid
+                                    items={album}
+                                    itemKey={(m) => m.id}
+                                    tileProps={(m) => ({
+                                        id: `msg-${m.id}`,
+                                        onContextMenu: (e: React.MouseEvent) => {
+                                            e.stopPropagation();
+                                            handleContextMenu(e, m);
+                                        },
+                                    })}
+                                    renderTile={(m) => !m.media ? null : m.type === "image" ? (
+                                        <EncryptedImage
+                                            chat={keyedChat}
+                                            media={m.media}
+                                            className={albumTileStyles.media}
+                                            loadingClassName={albumTileStyles.loading}
+                                            alt={m.media.fileName}
+                                            onOpen={() => setViewerId(m.id)}
+                                        />
+                                    ) : (
+                                        <EncryptedVideoPlayer
+                                            chat={keyedChat}
+                                            media={m.media}
+                                            className={albumTileStyles.media}
+                                            placeholderClassName={albumTileStyles.videoPlaceholder}
+                                            playIconClassName={styles.videoPlayIcon}
+                                            spinnerClassName={styles.videoSpinner}
+                                            onOpen={() => setViewerId(m.id)}
+                                        />
+                                    )}
+                                >
+                                    {bare && <span className={styles.mediaTime}>{time}</span>}
+                                </AlbumGrid>
+                            </div>
+                            {captioned && (
+                                <span className={`${styles.content} ${styles.mediaCaption}`}>{captioned.content}</span>
+                            )}
+                            {reactions.size > 0 && (
+                                <div className={styles.reactions}>
+                                    {[...reactions].map(([emoji, r]) => (
+                                        <button
+                                            key={emoji}
+                                            className={`${styles.reactionPill} ${r.mine.length > 0 ? styles.reactionPillActive : ""}`}
+                                            onClick={() => {
+                                                if (r.mine.length > 0) handleRemoveReaction(r.mine[0], emoji);
+                                            }}
+                                        >
+                                            <span>{emoji}</span>
+                                            <span className={styles.reactionCount}>{r.count}</span>
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                            {!bare && (
+                                <span className={styles.meta}>
+                                    {captioned?.isEdited && <span className={styles.edited}>{tr.editedLabel}</span>}
+                                    {time}
+                                </span>
+                            )}
+                        </div>
+                    </div>
+                </SwipeToReply>
+            </div>
+        );
     };
 
     return (
@@ -1026,10 +1269,15 @@ export default function ChatWindow({
 
                 {messages.map((message, i) => {
                     const prev = messages[i - 1];
+                    // The rest of an album is drawn with its first photo.
+                    if (prev && message.albumId && prev.albumId === message.albumId && prev.senderId === message.senderId
+                        && isAlbumKind(prev) && isAlbumKind(message)) return null;
                     const showDay =
                         !prev ||
                         new Date(prev.createdAt).toDateString() !==
                             new Date(message.createdAt).toDateString();
+                    const album = albumRun(messages, i);
+                    if (album.length > 1) return renderAlbum(album, showDay);
                     const replyTo = findMessage(message.replyToId);
                     const isMediaKind = message.type === "image" || message.type === "gif" || message.type === "video" || message.type === "videoNote";
                     const hasCaption = isMediaKind && !!message.content;
@@ -1126,7 +1374,7 @@ export default function ChatWindow({
                                                 className={styles.mediaImage}
                                                 loadingClassName={styles.mediaImageLoading}
                                                 alt={message.media.fileName}
-                                                openOnClick
+                                                onOpen={() => setViewerId(message.id)}
                                             />
                                             {bareMedia && (
                                                 <span className={styles.mediaTime}>
@@ -1146,7 +1394,7 @@ export default function ChatWindow({
                                                     media={message.media}
                                                     className={styles.mediaGifVideo}
                                                     loadingClassName={styles.mediaImageLoading}
-                                                    openOnClick
+                                                    onOpen={() => setViewerId(message.id)}
                                                 />
                                             ) : (
                                                 // A real animated GIF file - always decrypted and loaded in full
@@ -1158,7 +1406,7 @@ export default function ChatWindow({
                                                     className={styles.mediaImage}
                                                     loadingClassName={styles.mediaImageLoading}
                                                     alt={message.media.fileName}
-                                                    openOnClick
+                                                    onOpen={() => setViewerId(message.id)}
                                                 />
                                             )}
                                             {bareMedia && (
@@ -1387,7 +1635,7 @@ export default function ChatWindow({
                                 </button>
                             </div>
                         )}
-                        {(pendingMedia || uploadingFile || uploadProgress) && (
+                        {(uploadingFile || uploadProgress) && (
                             <div className={styles.pendingAttachment}>
                                 {uploadingFile ? (
                                     <>
@@ -1423,52 +1671,34 @@ export default function ChatWindow({
                                             </svg>
                                         </button>
                                     </div>
-                                ) : pendingMedia && (
-                                    <>
-                                        {pendingMedia.hasThumbnail ? (
-                                            <EncryptedThumbnail
-                                                chat={{ id: chat.id, wrappedChatKey: chat.wrappedChatKey }}
-                                                mediaId={pendingMedia.id}
-                                                className={styles.pendingThumb}
-                                                alt=""
-                                            />
-                                        ) : (
-                                            <span className={styles.pendingIcon}>
-                                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                                                    <path d="M14 2v6h6" />
-                                                </svg>
-                                            </span>
-                                        )}
-                                        <span className={styles.pendingName}>{pendingMedia.fileName}</span>
-                                        {pendingMedia.kind === "video" && (
-                                            <label className={styles.sendAsGifLabel}>
-                                                <input
-                                                    type="checkbox"
-                                                    checked={sendAsGif}
-                                                    onChange={(e) => setSendAsGif(e.target.checked)}
-                                                />
-                                                {tr.sendAsGif}
-                                            </label>
-                                        )}
-                                        <button
-                                            className={styles.removeAttachmentBtn}
-                                            onClick={handleRemovePendingMedia}
-                                            aria-label={tr.removeAttachmentAria}
-                                        >
-                                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-                                                <path d="M18 6L6 18M6 6l12 12" />
-                                            </svg>
-                                        </button>
-                                    </>
-                                )}
+                                ) : null}
                             </div>
+                        )}
+                        {!editTarget && (
+                            <AttachmentTray
+                                attachments={attachments}
+                                onRemove={removeAttachment}
+                                onRemoveAll={removeAllAttachments}
+                                onRetry={retryAttachment}
+                                tr={tr}
+                                extra={attachments.length === 1 && attachments[0].media?.kind === "video" && (
+                                    <label className={styles.sendAsGifLabel}>
+                                        <input
+                                            type="checkbox"
+                                            checked={sendAsGif}
+                                            onChange={(e) => setSendAsGif(e.target.checked)}
+                                        />
+                                        {tr.sendAsGif}
+                                    </label>
+                                )}
+                            />
                         )}
                         <div className={styles.inputRow}>
                             <input
                                 type="file"
                                 ref={fileInputRef}
                                 className={styles.hiddenFileInput}
+                                multiple
                                 onChange={handleFileSelected}
                             />
                             {!editTarget && !voiceRecording && (
@@ -1529,6 +1759,7 @@ export default function ChatWindow({
                                     placeholder={tr.messagePlaceholder}
                                     value={draft}
                                     onChange={(e) => setDraft(e.target.value)}
+                                    onPaste={handlePaste}
                                     onKeyDown={(e) => {
                                         if (e.key === "Backspace" && handleBackspaceOverRegionalIndicator()) {
                                             e.preventDefault();
@@ -1554,7 +1785,7 @@ export default function ChatWindow({
                             {!editTarget && (
                                 <VoiceRecorderButton
                                     chatId={chat.id}
-                                    disabled={uploadingFile || !!uploadProgress || !!pendingMedia}
+                                    disabled={uploadingFile || !!uploadProgress || attachments.length > 0}
                                     onRecorded={handleVoiceRecorded}
                                     onVideoRecorded={handleVideoNoteRecorded}
                                     onRecordingChange={setVoiceRecording}
@@ -1573,7 +1804,9 @@ export default function ChatWindow({
                                     // actually taps outside the input themselves.
                                     onMouseDown={(e) => e.preventDefault()}
                                     onClick={handleSend}
-                                    disabled={isBlankDraft(draft) && !pendingMedia}
+                                    disabled={editTarget
+                                        ? isBlankDraft(draft)
+                                        : (isBlankDraft(draft) && attachments.length === 0) || attachmentsUploading}
                                     aria-label={common.send}
                                 >
                                     <svg
@@ -1596,6 +1829,17 @@ export default function ChatWindow({
                 )}
             </footer>
 
+            {viewerId && (
+                <MediaViewer
+                    chat={{ id: chat.id, wrappedChatKey: chat.wrappedChatKey }}
+                    items={viewerItems}
+                    currentId={viewerId}
+                    onNavigate={setViewerId}
+                    onClose={closeViewer}
+                    onNearStart={loadOlderMedia}
+                />
+            )}
+
             {userInfo && (
                 <UserInfoPanel
                     userId={userInfo.userId}
@@ -1610,6 +1854,7 @@ export default function ChatWindow({
                 <ChatInfoPanel
                     chat={chat}
                     connection={connection}
+                    liveCount={liveCount}
                     onClose={() => setChatInfoOpen(false)}
                     onChatRemoved={onChatRemoved}
                     chatAvatarNonce={chatAvatarNonce}

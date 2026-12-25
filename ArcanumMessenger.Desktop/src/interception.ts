@@ -34,11 +34,17 @@ export function registerSetupScheme() {
 // getServerOrigin is asked on every request, since the server can be changed
 // while the app runs; null means none is chosen yet.
 export function installInterception(ses: Session, getServerOrigin: () => string | null, clientRoot: string) {
-    ses.protocol.handle("https", request => {
+    ses.protocol.handle("https", async request => {
         const origin = getServerOrigin();
         const route = origin ? routeRequest(new URL(request.url), origin) : { kind: "server" as const };
         if (route.kind === "server") {
-            return ses.fetch(request, { bypassCustomProtocolHandlers: true });
+            const response = await ses.fetch(request, { bypassCustomProtocolHandlers: true });
+            // Chromium writes cookies to disk up to 30 s late. The refresh
+            // token changes on every refresh and the old one stops working,
+            // so a crash or power-off in those seconds would leave a dead
+            // one on disk - and the next start at the sign-in screen.
+            if (response.headers.has("set-cookie")) ses.cookies.flushStore().catch(() => {});
+            return response;
         }
         return serveClientFile(clientRoot, route.file, route.spaFallback);
     });

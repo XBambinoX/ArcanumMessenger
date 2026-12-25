@@ -9,6 +9,7 @@ export interface ProfilePanelTranslation {
         chats: string;
         language: string;
         blocked: string;
+        devices: string;
     };
     logOut: string;
     copyIdTitle: string;
@@ -43,6 +44,20 @@ export interface ProfilePanelTranslation {
     whoCanAddMeHeading: string;
     blockedUsersRowLabel: string;
     noBlockedUsers: string;
+    // The device list: every signed-in device, and ending any of them.
+    devicesRowLabel: string;
+    thisDevice: string;
+    otherDevices: string;
+    activeNow: string;
+    lastActive: (when: string) => string;
+    unknownDevice: string;
+    endSession: string;
+    endOtherSessions: string;
+    endOtherSessionsConfirm: string;
+    endOtherSessionsConfirmButton: string;
+    noOtherDevices: string;
+    devicesHint: string;
+    devicesLoadFailed: string;
     themeHeading: string;
     themeSystem: string;
     themeDark: string;
@@ -138,6 +153,7 @@ export const PROFILE_PANEL_TRANSLATIONS: Record<Language, ProfilePanelTranslatio
             chats: "Chat Settings",
             language: "Language",
             blocked: "Blocked Users",
+            devices: "Devices",
         },
         logOut: "Log out",
         copyIdTitle: "Copy ID",
@@ -172,6 +188,19 @@ export const PROFILE_PANEL_TRANSLATIONS: Record<Language, ProfilePanelTranslatio
         whoCanAddMeHeading: "Who can add me to chats",
         blockedUsersRowLabel: "Blocked users",
         noBlockedUsers: "No blocked users.",
+        devicesRowLabel: "Signed-in devices",
+        thisDevice: "This device",
+        otherDevices: "Other devices",
+        activeNow: "Active now",
+        lastActive: (when) => `Last active ${when}`,
+        unknownDevice: "Unknown device",
+        endSession: "End",
+        endOtherSessions: "End all other sessions",
+        endOtherSessionsConfirm: "Sign out every other device?",
+        endOtherSessionsConfirmButton: "Sign them out",
+        noOtherDevices: "No other device is signed in.",
+        devicesHint: "An ended device is signed out right away if it's online, otherwise the next time it connects. Signing in there again takes the password.",
+        devicesLoadFailed: "Couldn't load the devices.",
         themeHeading: "Theme",
         themeSystem: "System",
         themeDark: "Dark",
@@ -196,6 +225,7 @@ export const PROFILE_PANEL_TRANSLATIONS: Record<Language, ProfilePanelTranslatio
             chats: "Налаштування чату",
             language: "Мова",
             blocked: "Заблоковані користувачі",
+            devices: "Пристрої",
         },
         logOut: "Вийти",
         copyIdTitle: "Скопіювати ID",
@@ -230,6 +260,19 @@ export const PROFILE_PANEL_TRANSLATIONS: Record<Language, ProfilePanelTranslatio
         whoCanAddMeHeading: "Хто може додавати мене до чатів",
         blockedUsersRowLabel: "Заблоковані користувачі",
         noBlockedUsers: "Немає заблокованих користувачів.",
+        devicesRowLabel: "Пристрої з входом",
+        thisDevice: "Цей пристрій",
+        otherDevices: "Інші пристрої",
+        activeNow: "Активний зараз",
+        lastActive: (when) => `Остання активність: ${when}`,
+        unknownDevice: "Невідомий пристрій",
+        endSession: "Завершити",
+        endOtherSessions: "Завершити всі інші сеанси",
+        endOtherSessionsConfirm: "Вийти з акаунту на всіх інших пристроях?",
+        endOtherSessionsConfirmButton: "Вийти на них",
+        noOtherDevices: "Інших пристроїв з входом немає.",
+        devicesHint: "Завершений пристрій виходить з акаунту одразу, якщо він у мережі, інакше під час наступного підключення. Щоб увійти на ньому знову, знадобиться пароль.",
+        devicesLoadFailed: "Не вдалося завантажити пристрої.",
         themeHeading: "Тема",
         themeSystem: "Системна",
         themeDark: "Темна",
@@ -254,6 +297,7 @@ export const PROFILE_PANEL_TRANSLATIONS: Record<Language, ProfilePanelTranslatio
             chats: "Chat-Einstellungen",
             language: "Sprache",
             blocked: "Blockierte Nutzer",
+            devices: "Geräte",
         },
         logOut: "Abmelden",
         copyIdTitle: "ID kopieren",
@@ -288,6 +332,19 @@ export const PROFILE_PANEL_TRANSLATIONS: Record<Language, ProfilePanelTranslatio
         whoCanAddMeHeading: "Wer mich zu Chats hinzufügen kann",
         blockedUsersRowLabel: "Blockierte Nutzer",
         noBlockedUsers: "Keine blockierten Nutzer.",
+        devicesRowLabel: "Angemeldete Geräte",
+        thisDevice: "Dieses Gerät",
+        otherDevices: "Andere Geräte",
+        activeNow: "Gerade aktiv",
+        lastActive: (when) => `Zuletzt aktiv ${when}`,
+        unknownDevice: "Unbekanntes Gerät",
+        endSession: "Beenden",
+        endOtherSessions: "Alle anderen Sitzungen beenden",
+        endOtherSessionsConfirm: "Alle anderen Geräte abmelden?",
+        endOtherSessionsConfirmButton: "Abmelden",
+        noOtherDevices: "Kein anderes Gerät ist angemeldet.",
+        devicesHint: "Ein beendetes Gerät wird sofort abgemeldet, wenn es online ist, sonst bei der nächsten Verbindung. Für eine neue Anmeldung dort braucht es das Passwort.",
+        devicesLoadFailed: "Die Geräte konnten nicht geladen werden.",
         themeHeading: "Design",
         themeSystem: "System",
         themeDark: "Dunkel",

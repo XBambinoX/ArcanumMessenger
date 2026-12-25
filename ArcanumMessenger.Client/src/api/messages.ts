@@ -10,11 +10,14 @@ export interface MessageHistoryResult {
 export async function getMessageHistory(
     chatId: string,
     before?: string,
+    quiet = false,
 ): Promise<MessageHistoryResult> {
     const params = before ? `?before=${before}` : "";
     const res = await apiFetch(`/api/chats/${chatId}/messages${params}`, {
         credentials: "include",
+        quiet,
     });
+    if (quiet && !res.ok) throw new Error(`messages: ${res.status}`);
     const data = await res.json();
     return { messages: data.messages ?? [], hasMore: data.hasMore ?? false, readStates: data.readStates ?? [] };
 }
@@ -43,6 +46,7 @@ export async function sendMessage(
     asGif?: boolean,
     replyToId?: string | null,
     asVideoNote?: boolean,
+    albumId?: string | null,
 ): Promise<ChatMessage | null> {
     const res = await apiFetch(`/api/chats/${chatId}/messages`, {
         method: "POST",
@@ -53,6 +57,7 @@ export async function sendMessage(
             mediaId: mediaId ?? null,
             asGif: asGif ?? false,
             asVideoNote: asVideoNote ?? false,
+            albumId: albumId ?? null,
         }),
     });
     const data = await res.json();

@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { HubConnectionState, type HubConnection } from "@microsoft/signalr";
+import type { HubConnection } from "@microsoft/signalr";
 import { useNavigate } from "react-router";
-import { logout } from "../api/session";
+import { logout, refreshSession } from "../api/session";
 import { getChats, markChatRead, setChatArchived } from "../api/chats";
 import { getMe, getUserPresence, getPresenceBulk, getMyAvatarUrl } from "../api/users";
-import { createChatHubConnection } from "../lib/chatHub";
+import { createChatHubConnection, keepChatHubConnected } from "../lib/chatHub";
 import { type UserSettingsResponse, getUserSettings  } from "../api/userSettings";
 import { playNotificationSound } from "../lib/notificationSound";
 import { requestDesktopNotificationPermission, showDesktopNotification } from "../lib/desktopNotification";
 import { desktop } from "../lib/platform";
-import { decryptLastMessagePreview, decryptChatTitle } from "../lib/chatCrypto";
+import { decryptLastMessagePreview, decryptChatTitle, invalidateChatKey } from "../lib/chatCrypto";
 import { useIsMobile, useVisualViewportHeight } from "../lib/useMediaQuery";
 import { useAuth } from "../context/AuthContext";
 import ChatList from "../components/ChatList";
@@ -42,6 +42,18 @@ function readStoredSidebarWidth(): number {
         : DEFAULT_SIDEBAR_WIDTH;
 }
 
+const REFRESH_TRIES = 3;
+const REFRESH_RETRY_MS = 3_000;
+
+// A chat as the server lists it, with its title and last message readable.
+async function decryptSummary(chat: ChatSummary): Promise<ChatSummary> {
+    const titled = await decryptChatTitle(chat);
+    return {
+        ...titled,
+        lastMessageText: await decryptLastMessagePreview(titled, titled.lastMessageText, titled.lastMessageType),
+    };
+}
+
 export default function AppPage() {
     const navigate = useNavigate();
     const { setAuthenticated } = useAuth();
@@ -68,6 +80,9 @@ export default function AppPage() {
     const [profileOpen, setProfileOpen] = useState(false);
     const [newChatOpen, setNewChatOpen] = useState(false);
     const [connection, setConnection] = useState<HubConnection | null>(null);
+    // Goes up each time the live connection comes (back) up - open panels
+    // reload what they show when it does.
+    const [liveCount, setLiveCount] = useState(0);
     const [sidebarWidth, setSidebarWidth] = useState(readStoredSidebarWidth);
     const sidebarWidthRef = useRef(sidebarWidth);
     
@@ -79,6 +94,72 @@ export default function AppPage() {
     const isIdleRef = useRef(false);
     const baseTitleRef = useRef(document.title);
     const selectedChatIdRef = useRef<string | null>(null);
+    // Counts changes to the chat list, so refreshChats can tell that one
+    // came in while its answer was on the way.
+    const chatChangesRef = useRef(0);
+    const refreshRunRef = useRef(0);
+
+    // Loads the chat list anew: at startup, whenever the live connection
+    // comes (back) up, and when a message arrives for a chat that isn't
+    // listed. An answer that something overtook is asked for again rather
+    // than undoing the newer change.
+    const refreshChats = async () => {
+        const run = ++refreshRunRef.current;
+
+        for (let left = REFRESH_TRIES; left > 0; left--) {
+            const changesBefore = chatChangesRef.current;
+            let loaded: ChatSummary[];
+            try {
+                // The very first load has nothing to show instead, so it
+                // may open the error page.
+                loaded = await getChats(run > 1);
+                for (const chat of loaded) {
+                    const known = chatsRef.current.find((c) => c.id === chat.id);
+                    if (known && known.wrappedChatKey !== chat.wrappedChatKey) invalidateChatKey(chat.id);
+                }
+                loaded = await Promise.all(loaded.map(decryptSummary));
+            } catch {
+                if (run !== refreshRunRef.current) return;
+                await new Promise((resolve) => window.setTimeout(resolve, REFRESH_RETRY_MS));
+                if (run !== refreshRunRef.current) return;
+                continue;
+            }
+            if (run !== refreshRunRef.current) return;
+            if (changesBefore !== chatChangesRef.current && left > 1) continue;
+
+            applyChats(loaded);
+            return;
+        }
+    };
+
+    const applyChats = (loaded: ChatSummary[]) => {
+        const openId = selectedChatIdRef.current;
+        const open = loaded.find((c) => c.id === openId);
+        if (openId && !open) {
+            // Deleted, or this account was removed from it, meanwhile.
+            setSelectedChatId((prev) => (prev === openId ? null : prev));
+        }
+        const readNow = open !== undefined && open.unreadCount > 0 && !isIdleRef.current;
+        if (readNow) markChatRead(open.id);
+        setChats(readNow ? loaded.map((c) => (c === open ? { ...c, unreadCount: 0 } : c)) : loaded);
+
+        const otherUserIds = loaded
+            .filter((c) => c.type === "direct" && c.otherUserId)
+            .map((c) => c.otherUserId!);
+        if (otherUserIds.length === 0) return;
+
+        getPresenceBulk(otherUserIds).then((items) => {
+            setPresence((prev) => {
+                const next = { ...prev };
+                for (const item of items) {
+                    next[item.userId] = { isOnline: item.isOnline, lastSeen: item.lastSeen };
+                }
+                return next;
+            });
+        }).catch(() => {
+            // Only the online dots - the next refresh brings them.
+        });
+    };
 
     const handleNotificationSettingsChange = (
         sound: string,
@@ -124,34 +205,7 @@ export default function AppPage() {
     }, [notificationSettings]);
 
     useEffect(() => {
-        getChats().then(async (loadedChats) => {
-            const decrypted = await Promise.all(
-                loadedChats.map(async (chat) => {
-                    const titled = await decryptChatTitle(chat);
-                    return {
-                        ...titled,
-                        lastMessageText: await decryptLastMessagePreview(titled, titled.lastMessageText, titled.lastMessageType),
-                    };
-                }),
-            );
-            setChats(decrypted);
-
-            const otherUserIds = loadedChats
-                .filter((c) => c.type === "direct" && c.otherUserId)
-                .map((c) => c.otherUserId!);
-
-            if (otherUserIds.length === 0) return;
-
-            getPresenceBulk(otherUserIds).then((items) => {
-                setPresence((prev) => {
-                    const next = { ...prev };
-                    for (const item of items) {
-                        next[item.userId] = { isOnline: item.isOnline, lastSeen: item.lastSeen };
-                    }
-                    return next;
-                });
-            });
-        });
+        void refreshChats();
 
         getMe().then((me) => {
             setProfile(me);
@@ -182,41 +236,16 @@ export default function AppPage() {
     }, []);
 
     useEffect(() => {
-        let cancelled = false;
         const conn = createChatHubConnection();
+        setConnection(conn);
 
-        conn.start()
-            .then(() => {
-                if (!cancelled) setConnection(conn);
-            })
-            .catch(() => {
-            });
-
-        return () => {
-            cancelled = true;
-            conn.stop();
-        };
+        return keepChatHubConnected(conn, () => {
+            // The server counts every new connection as someone being here.
+            if (isIdleRef.current) conn.invoke("GoIdle").catch(() => {});
+            void refreshChats();
+            setLiveCount((n) => n + 1);
+        });
     }, []);
-
-    // withAutomaticReconnect() (see chatHub.ts) retries with backoff and
-    // then permanently gives up, with no recovery and no UI sign anything
-    // is wrong - a tab backgrounded long enough on mobile to exhaust that
-    // retry budget just stops receiving realtime updates silently.
-    // Catching up the moment the tab is visible again (same trigger
-    // AuthContext already uses to catch up the access-token cookie)
-    // restarts it - the SignalR client supports calling start() again on
-    // a connection that's gone fully Disconnected.
-    useEffect(() => {
-        if (!connection) return;
-
-        const handleVisibilityChange = () => {
-            if (document.visibilityState === "visible" && connection.state === HubConnectionState.Disconnected) {
-                connection.start().catch(() => {});
-            }
-        };
-        document.addEventListener("visibilitychange", handleVisibilityChange);
-        return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
-    }, [connection]);
 
     useEffect(() => {
         if (!connection) return;
@@ -271,7 +300,11 @@ export default function AppPage() {
     useEffect(() => {
         if (!connection) return;
 
-    const handleReceiveMessage = async (message: ChatMessage) => {
+        const handleReceiveMessage = async (message: ChatMessage) => {
+            chatChangesRef.current += 1;
+            // Not listed: its ChatCreated never got here.
+            if (!chatsRef.current.some((c) => c.id === message.chatId)) void refreshChats();
+
             // A chat can be "open" in the UI while the user is idle - they're
             // not actually reading it, so it shouldn't auto-mark-read or skip
             // the away notification just because it happens to be selected.
@@ -332,6 +365,7 @@ export default function AppPage() {
             lastMessageType: MessageType | null,
             lastMessageAt: string | null,
         ) => {
+            chatChangesRef.current += 1;
             const chat = chatsRef.current.find((c) => c.id === chatId);
             const decrypted = chat
                 ? await decryptLastMessagePreview(chat, lastMessageText, lastMessageType)
@@ -349,6 +383,7 @@ export default function AppPage() {
         // timestamps (edits don't change createdAt) says exactly that without
         // the chat list needing to track message ids at all.
         const handleMessageEdited = async (message: ChatMessage) => {
+            chatChangesRef.current += 1;
             const chat = chatsRef.current.find((c) => c.id === message.chatId);
             if (!chat || chat.lastMessageAt !== message.createdAt) return;
 
@@ -363,8 +398,10 @@ export default function AppPage() {
         };
 
         const handleChatCreated = async (chat: ChatSummary) => {
-            const titled = await decryptChatTitle(chat);
-            setChats((prev) => [titled, ...prev]);
+            chatChangesRef.current += 1;
+            const readable = await decryptSummary(chat);
+            // Already listed on the device that created it.
+            setChats((prev) => (prev.some((c) => c.id === readable.id) ? prev : [readable, ...prev]));
 
             if (chat.type === "direct" && chat.otherUserId) {
                 const otherUserId = chat.otherUserId;
@@ -380,6 +417,8 @@ export default function AppPage() {
 
         const handleChatDeleted = (chatId: string) => handleChatRemoved(chatId);
 
+        const handleChatAvatarChanged = () => setChatAvatarNonce(Date.now());
+
         const handleUserOnline = (userId: string) => {
             setPresence((prev) => ({
                 ...prev,
@@ -394,20 +433,31 @@ export default function AppPage() {
             }));
         };
 
+        // A session of this account was ended from another device. Every
+        // device renews its own; for the one that was ended that fails, and
+        // AuthContext signs it out.
+        const handleSessionsChanged = () => {
+            void refreshSession();
+        };
+
+        connection.on("SessionsChanged", handleSessionsChanged);
         connection.on("ReceiveMessage", handleReceiveMessage);
         connection.on("MessageDeleted", handleMessageDeleted);
         connection.on("MessageEdited", handleMessageEdited);
         connection.on("ChatCreated", handleChatCreated);
         connection.on("ChatDeleted", handleChatDeleted);
+        connection.on("ChatAvatarChanged", handleChatAvatarChanged);
         connection.on("UserOnline", handleUserOnline);
         connection.on("UserOffline", handleUserOffline);
 
         return () => {
+            connection.off("SessionsChanged", handleSessionsChanged);
             connection.off("ReceiveMessage", handleReceiveMessage);
             connection.off("MessageDeleted", handleMessageDeleted);
             connection.off("MessageEdited", handleMessageEdited);
             connection.off("ChatCreated", handleChatCreated);
             connection.off("ChatDeleted", handleChatDeleted);
+            connection.off("ChatAvatarChanged", handleChatAvatarChanged);
             connection.off("UserOnline", handleUserOnline);
             connection.off("UserOffline", handleUserOffline);
         };
@@ -437,6 +487,7 @@ export default function AppPage() {
         const chat = chats.find((c) => c.id === chatId);
         if (!chat) return;
         const isArchived = !chat.isArchived;
+        chatChangesRef.current += 1;
 
         setChats((prev) =>
             prev.map((c) => (c.id === chatId ? { ...c, isArchived } : c)),
@@ -451,6 +502,7 @@ export default function AppPage() {
         if (!chat) return;
 
         if (chat.unreadCount > 0) {
+            chatChangesRef.current += 1;
             setChats((prev) =>
                 prev.map((c) => (c.id === chatId ? { ...c, unreadCount: 0 } : c)),
             );
@@ -470,6 +522,7 @@ export default function AppPage() {
     };
 
     const handleStartChat = async (chat: ChatSummary) => {
+        chatChangesRef.current += 1;
         const titled = await decryptChatTitle(chat);
         setChats((prev) =>
             prev.some((c) => c.id === titled.id) ? prev : [titled, ...prev],
@@ -490,6 +543,7 @@ export default function AppPage() {
     };
 
     const handleChatRemoved = (chatId: string) => {
+        chatChangesRef.current += 1;
         setChats((prev) => prev.filter((c) => c.id !== chatId));
         setSelectedChatId((prev) => (prev === chatId ? null : prev));
     };
@@ -617,6 +671,7 @@ export default function AppPage() {
                         key={selectedChat.id}
                         chat={selectedChat}
                         connection={connection}
+                        liveCount={liveCount}
                         onStartChat={handleStartChat}
                         onChatRemoved={handleChatRemoved}
                         presence={selectedChat.otherUserId ? presence[selectedChat.otherUserId] : undefined}

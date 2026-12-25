@@ -7,9 +7,8 @@
  * Range-capable HTTP server, which can freely seek to a trailing moov - a
  * blob: URL apparently can't always be relied on to do the same.
  *
- * Since the whole file is already in memory at this point (this is only
- * ever run on an already-fully-decrypted video), the fix is just to
- * physically move the bytes and patch the one thing that breaks when you
+ * This is only ever run on an already-fully-decrypted video, so the fix is
+ * just to put the pieces in another order and patch the one thing that breaks when you
  * do: the absolute file offsets recorded inside moov's sample tables
  * (stco/co64), which point at sample data in mdat and have to shift by
  * however far moov itself moved.
@@ -90,23 +89,56 @@ function patchChunkOffsets(moovBytes: Uint8Array, delta: number): void {
     walk(0, moovBytes.length);
 }
 
-// Returns the original bytes unchanged whenever the file isn't a shape this
-// can safely rewrite (not MP4 at all, already faststart, malformed, more
-// than one mdat, anything unexpected) - this only ever needs to make a good
-// file better, never turn a working one into a broken one.
-export function makeMp4Faststart(bytes: Uint8Array): Uint8Array {
-    try {
-        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-        const topBoxes = readBoxes(view, 0, bytes.length);
+// The file's top-level boxes, reading only their headers. Stops as soon as
+// it's clear there is nothing to fix: null for a file whose moov already
+// comes first, or with several mdat boxes (patchChunkOffsets assumes one) -
+// which also keeps a fragmented file, with thousands of boxes, from being
+// walked to its end.
+async function readTopBoxes(file: Blob): Promise<Box[] | null> {
+    const boxes: Box[] = [];
+    let offset = 0;
+    let mdatSeen = false;
+    while (offset + 8 <= file.size) {
+        const view = new DataView(await file.slice(offset, offset + 16).arrayBuffer());
+        const size32 = view.getUint32(0, false);
+        const type = String.fromCharCode(view.getUint8(4), view.getUint8(5), view.getUint8(6), view.getUint8(7));
 
-        const moovBox = topBoxes.find((b) => b.type === "moov");
-        const mdatBox = topBoxes.find((b) => b.type === "mdat");
-        if (!moovBox || !mdatBox || moovBox.start < mdatBox.start) {
-            return bytes; // not MP4-shaped, or already faststart
+        let headerSize = 8;
+        let size = size32;
+        if (size32 === 1) {
+            if (view.byteLength < 16) break;
+            size = view.getUint32(8, false) * 2 ** 32 + view.getUint32(12, false);
+            headerSize = 16;
+        } else if (size32 === 0) {
+            if (type === "moov") return null; // "up to the end of the file" - can't be moved as it is
+            size = file.size - offset;
         }
-        if (topBoxes.filter((b) => b.type === "mdat").length > 1) {
-            return bytes; // multiple mdat boxes - offset math below assumes exactly one
+        if (size < headerSize || offset + size > file.size) break; // malformed - stop rather than misread
+
+        if (type === "moov" && !mdatSeen) return null;
+        if (type === "mdat") {
+            if (mdatSeen) return null;
+            mdatSeen = true;
         }
+        boxes.push({ type, start: offset, headerSize, size });
+        offset += size;
+    }
+    return boxes;
+}
+
+// Returns the original file unchanged whenever it isn't a shape this can
+// safely rewrite (not MP4 at all, already faststart, malformed, more than
+// one mdat, anything unexpected) - this only ever needs to make a good file
+// better, never turn a working one into a broken one.
+//
+// Works on a Blob and only ever reads moov itself: the new file is put
+// together from slices of the old one, so a big video isn't copied.
+export async function makeMp4Faststart(file: Blob): Promise<Blob> {
+    try {
+        const topBoxes = await readTopBoxes(file);
+        const moovBox = topBoxes?.find((b) => b.type === "moov");
+        const mdatBox = topBoxes?.find((b) => b.type === "mdat");
+        if (!topBoxes || !moovBox || !mdatBox) return file;
 
         const reordered = [
             ...topBoxes.filter((b) => b.type === "ftyp"),
@@ -120,20 +152,17 @@ export function makeMp4Faststart(bytes: Uint8Array): Uint8Array {
             if (box === mdatBox) mdatNewStart = newOffset;
             newOffset += box.size;
         }
-        const delta = mdatNewStart - mdatBox.start;
 
-        const moovBytes = bytes.slice(moovBox.start, moovBox.start + moovBox.size);
-        patchChunkOffsets(moovBytes, delta);
+        const slice = (box: Box) => file.slice(box.start, box.start + box.size);
+        const moovBytes = new Uint8Array(await slice(moovBox).arrayBuffer());
+        patchChunkOffsets(moovBytes, mdatNewStart - mdatBox.start);
 
-        const result = new Uint8Array(bytes.length);
-        let writeOffset = 0;
-        for (const box of reordered) {
-            const src = box === moovBox ? moovBytes : bytes.subarray(box.start, box.start + box.size);
-            result.set(src, writeOffset);
-            writeOffset += box.size;
-        }
-        return result;
+        return new Blob(
+            // Whatever follows the last readable box stays where it was.
+            [...reordered.map((box) => (box === moovBox ? moovBytes : slice(box))), file.slice(newOffset)],
+            { type: file.type },
+        );
     } catch {
-        return bytes;
+        return file;
     }
 }

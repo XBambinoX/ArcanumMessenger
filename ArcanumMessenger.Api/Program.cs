@@ -109,6 +109,7 @@ namespace ArcanumMessenger
             builder.Services.AddScoped<AuthService>();
             builder.Services.AddScoped<RecoveryService>();
             builder.Services.AddScoped<TokenIssuanceService>();
+            builder.Services.AddScoped<DeviceSessionService>();
             builder.Services.AddScoped<ChatService>();
             builder.Services.AddScoped<ChatAccessService>();
             builder.Services.AddScoped<UserDisplayNameService>();

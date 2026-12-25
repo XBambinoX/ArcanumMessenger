@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { checkSession, refreshSession } from "../api/session";
-import { getIdentityKeys } from "../api/userSettings";
+import { useNavigate } from "react-router";
+import { getSessionState, refreshSession } from "../api/session";
+import type { IdentityKeysResponse } from "../api/userSettings";
+import { rememberServerError } from "../lib/apiFetch";
 import * as sessionKeys from "../lib/sessionKeys";
 import { clearChatKeyCache } from "../lib/chatCrypto";
 import { setSessionExpiredHandler } from "../lib/authEvents";
@@ -34,6 +36,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const [isAuthenticated, setIsAuthenticated] = useState(false);
     const [needsUnlock, setNeedsUnlock] = useState(false);
     const didInit = useRef(false);
+    const navigate = useNavigate();
 
     // Sets both together in the same render (React 18+/19 batches this
     // automatically) instead of deriving needsUnlock a render behind in
@@ -46,9 +49,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // one; it's only true for the cookie-only auto-login path, which
     // never touches sessionKeys at all.
     const applyAuthenticated = (value: boolean) => {
-        // Signed out, or the session ended (revoked from another device,
-        // say): the desktop app's copy of the identity goes with it.
-        if (!value) sessionKeys.forgetKept();
         setIsAuthenticated(value);
         setNeedsUnlock(value && !sessionKeys.hasIdentity());
     };
@@ -58,33 +58,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         didInit.current = true;
 
         (async () => {
-            try {
-                const { success } = await checkSession();
-                if (success) {
-                    await sessionKeys.restoreKept(accountPublicKey);
-                    applyAuthenticated(true);
-                    setSessionChecked(true);
-                    return;
-                }
-                const refreshRes = await refreshSession();
-                if (refreshRes.success) await sessionKeys.restoreKept(accountPublicKey);
-                applyAuthenticated(refreshRes.success);
-            } catch {
-                applyAuthenticated(false);
-            } finally {
-                setSessionChecked(true);
+            const state = await getSessionState();
+            if (state === "signed-in") await sessionKeys.restoreKept(accountPublicKey);
+            if (state === "unreachable") {
+                // The session may well be fine - nothing is forgotten, and
+                // "Try again" asks once more.
+                rememberServerError({
+                    status: 0,
+                    path: "/api/auth/me",
+                    message: "Could not reach the server",
+                    timestamp: new Date().toISOString(),
+                });
+                navigate("/error", { replace: true });
             }
+            applyAuthenticated(state === "signed-in");
+            setSessionChecked(true);
         })();
-    }, []);
+    }, [navigate]);
 
     // apiFetch's refreshOnce() calls this whenever any refresh attempt -
     // reactive (a 401 retry) or proactive (the interval/visibility timers
-    // below) - comes back not-ok. Without this, a session that quietly
-    // died stayed isAuthenticated=true until the next full reload, so
-    // every action in between just silently failed instead of bouncing
-    // to /login right away.
+    // below) - comes back 401: the server says the session is over (signed
+    // out, ended by recovering the account, or unused for too long).
+    // Without this, a session that quietly died stayed isAuthenticated=true
+    // until the next full reload, so every action in between just silently
+    // failed instead of bouncing to /login right away. The unlocked keys go
+    // with it, the desktop app's kept copy included.
     useEffect(() => {
-        setSessionExpiredHandler(() => applyAuthenticated(false));
+        setSessionExpiredHandler(() => {
+            sessionKeys.clearIdentity();
+            applyAuthenticated(false);
+        });
         return () => setSessionExpiredHandler(null);
     }, []);
 
@@ -133,11 +137,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 }
 
 // The signed-in account's current public key, for sessionKeys.restoreKept().
-// null is an account with no keys yet; an error answer throws instead.
+// null is an account with no keys yet; no answer throws instead. Plain fetch
+// for the same reason as getSessionState(): it runs at startup.
 async function accountPublicKey(): Promise<string | null> {
-    const { ecdhPublicKey } = await getIdentityKeys();
-    if (ecdhPublicKey === undefined) throw new Error("no answer from the server");
-    return ecdhPublicKey;
+    const res = await fetch("/api/settings/identity-keys", { credentials: "include" });
+    if (!res.ok) throw new Error(`identity keys: ${res.status}`);
+    const { ecdhPublicKey } = await res.json() as IdentityKeysResponse;
+    return ecdhPublicKey ?? null;
 }
 
 export function useAuth() {

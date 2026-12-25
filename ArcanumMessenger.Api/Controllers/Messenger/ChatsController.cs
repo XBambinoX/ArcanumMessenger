@@ -97,7 +97,11 @@ public class ChatsController(ChatService chatService, ChatAccessService chatAcce
         var (success, reason) = await avatars.UploadChatAvatarAsync(
             chatId, stream, file.Length, file.ContentType ?? "application/octet-stream", ct);
 
-        return success ? Ok(new UploadChatAvatarResponse(true)) : BadRequest(new UploadChatAvatarResponse(false, reason));
+        if (!success)
+            return BadRequest(new UploadChatAvatarResponse(false, reason));
+
+        await chatService.NotifyAvatarChangedAsync(chatId, ct);
+        return Ok(new UploadChatAvatarResponse(true));
     }
 
     [HttpDelete("{chatId:guid}/avatar")]
@@ -115,6 +119,7 @@ public class ChatsController(ChatService chatService, ChatAccessService chatAcce
             return BadRequest(new UploadChatAvatarResponse(false, "forbidden"));
 
         await avatars.DeleteChatAvatarAsync(chatId, ct);
+        await chatService.NotifyAvatarChangedAsync(chatId, ct);
         return Ok(new UploadChatAvatarResponse(true));
     }
 

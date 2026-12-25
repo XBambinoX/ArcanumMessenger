@@ -18,7 +18,8 @@ public record ChatMessageDto(
     bool IsOwn,
     Guid? ForwardedFromSenderId = null,
     string? ForwardedFromSenderName = null,
-    IReadOnlyList<MessageReactionDto>? Reactions = null);
+    IReadOnlyList<MessageReactionDto>? Reactions = null,
+    Guid? AlbumId = null);
 
 public record ChatReadStateDto(Guid UserId, DateTime LastReadAt);
 
@@ -29,7 +30,8 @@ public record MessageHistoryResponse(
     string? Reason = null,
     IReadOnlyList<ChatReadStateDto>? ReadStates = null);
 
-public record SendMessageRequest(string? Content, Guid? ReplyToId, Guid? MediaId, bool AsGif = false, bool AsVideoNote = false);
+public record SendMessageRequest(
+    string? Content, Guid? ReplyToId, Guid? MediaId, bool AsGif = false, bool AsVideoNote = false, Guid? AlbumId = null);
 
 public record SendMessageResponse(bool Success, ChatMessageDto? Message, string? Reason = null);
 

@@ -9,6 +9,10 @@ public class Message
     public string Type { get; set; } = "text";
     public string? Content { get; set; }
     public Guid? MediaId { get; set; }
+    // Photos and videos sent together share one, chosen by the sender's
+    // client, and are shown as one grid. Each is still its own message -
+    // replied to, forwarded, reacted to and deleted one by one.
+    public Guid? AlbumId { get; set; }
     public bool IsEdited { get; set; }
     public bool IsDeleted { get; set; }
     public DateTime CreatedAt { get; set; }

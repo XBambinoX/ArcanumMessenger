@@ -52,11 +52,14 @@ export default function ErrorPage() {
                     {details?.message ?? "It's not something you did — try again in a moment."}
                 </p>
 
+                {/* "/" leads to the chats when signed in, to the start screen
+                    when not - /welcome would look like being signed out, and
+                    reloading /error would only show this page again. */}
                 <div className={styles.actions}>
-                    <button className={styles.btnSecondary} onClick={() => navigate("/welcome")}>
+                    <button className={styles.btnSecondary} onClick={() => navigate("/")}>
                         Go home
                     </button>
-                    <button className={styles.btnPrimary} onClick={() => window.location.reload()}>
+                    <button className={styles.btnPrimary} onClick={() => window.location.assign("/")}>
                         Try again
                     </button>
                 </div>
